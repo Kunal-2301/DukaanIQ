@@ -1,0 +1,65 @@
+# CLAUDE.md — DukaanIQ working memory
+
+Read this first in every session. The full product spec is `PROMPT.md` (~2900 lines). **Do not re-read all of it**;
+grep the section you need (`grep -n "^# " PROMPT.md` lists sections). The live progress checklist is
+`docs/IMPLEMENTATION_STATUS.md`: update it at the end of every phase, and check it before starting work.
+
+## What this is
+DukaanIQ: multi-tenant, hybrid (edge + cloud) business OS for Indian small businesses (QSR, kirana, restaurant,
+retail). Modular monolith. Honest engineering: no fake AI, no fake integrations, no hardcoded dashboard data.
+
+## Environment (dev machine)
+- macOS arm64, 8 GB RAM. Python 3.13 (via `uv`), Node 24, npm. Docker Desktop (`open -a Docker` if daemon is down).
+- No local Postgres/Redis binaries: use `docker compose up -d postgres redis`.
+- pnpm/corepack is broken on this machine: **use npm**.
+
+## Layout
+- `services/api/` — FastAPI backend (Python package `app`), Alembic migrations, pytest tests, Celery worker, sync agent.
+  - `app/core/` config, db (engine, session, RLS context), security (JWT/argon2), deps (auth/permissions), errors, ids (uuid7), money.
+  - One folder per domain: `models.py`, `schemas.py`, `service.py`, `router.py`. Routers registered in `app/api_router.py`.
+  - `app/models_registry.py` imports every domain's models (Alembic + metadata).
+  - `app/intelligence/` — forecasting, basket, replenishment, pricing, risk, data_quality (pure-python/pandas, testable).
+- `apps/web/` — Next.js (App Router, TS, Tailwind v4, shadcn-style components, TanStack Query). One app, separate
+  interfaces via route groups: `(owner)` dashboard/back-office, `pos/` full-screen POS, `admin/` platform admin.
+- `infrastructure/` — docker (edge + cloud compose), monitoring, scripts (backup/restore).
+- `datasets/synthetic/` — generator output (clearly labelled synthetic). `docs/` — architecture & guides.
+
+## Commands
+```bash
+docker compose up -d postgres redis                      # infra
+cd services/api && uv sync                               # deps
+uv run alembic upgrade head                              # migrate (uses DATABASE_ADMIN_URL)
+uv run uvicorn app.main:app --reload --port 8000         # API (docs at /docs)
+uv run pytest -q                                         # tests (needs postgres; uses db dukaaniq_test)
+uv run ruff check . && uv run ruff format --check .      # lint
+uv run python -m app.scripts.seed_demo --reset           # demo data
+cd apps/web && npm run dev                               # web on :3000
+```
+
+## Non-negotiable conventions
+- **Tenancy**: every business-owned table has `org_id UUID NOT NULL` (+ `store_id` if branch-scoped). Postgres RLS
+  policy `tenant_isolation` on all of them, keyed on `app.current_org_id` (set per transaction via
+  `set_config(..., true)` in a Session `after_begin` hook). App connects as non-superuser `dukaaniq_app` (RLS applies);
+  migrations run as admin. New tenant tables MUST call `enable_tenant_rls()` in their migration
+  (`migrations/rls.py`). Test `test_rls_coverage` fails if a tenant table lacks RLS.
+- Never trust org/store ids from the client: `X-Org-Id`/`X-Store-Id` are validated against membership in `core/deps.py`.
+- **Money/quantities**: `Decimal` only. DB `Numeric(14,2)` money, `Numeric(16,4)` qty, `Numeric(16,6)` unit cost.
+  Use `app.core.money` helpers (`q2`, `q4`) — ROUND_HALF_UP.
+- **Inventory**: append-only `stock_movements` ledger (DB trigger blocks UPDATE/DELETE). `stock_levels` is a cache
+  updated in the same transaction under `SELECT ... FOR UPDATE`. Valuation = moving weighted-average cost (WAC).
+- **Financial records** immutable: corrections via returns/reversals/adjustments, never UPDATE of amounts.
+- **Idempotency**: sales/payments/movements carry client-generated UUID (`client_txn_id`), unique per org.
+- IDs are uuid7 (`app.core.ids.new_id`) so edge servers can create globally-unique ids offline.
+- Timestamps `timestamptz` UTC; business-day/reporting in org timezone (default Asia/Kolkata).
+- Business logic lives in `service.py`, never in routers or JSX. Permissions enforced in backend via
+  `require_perm("code")`. Sensitive actions -> `audit.service.record(...)`.
+- Recommendations / prices / promotions / POs from AI are **suggestions**; applying needs explicit user approval.
+- LLM never sees the DB; it calls typed tools that run tenant-scoped backend services.
+- UI text via i18n dictionaries (`apps/web/src/i18n/{en,hi}.json`), never hardcoded in components.
+- Before writing the Anthropic provider (Phase 6) invoke the `claude-api` skill for current model ids / SDK usage.
+- Regulatory figures (GST rates/thresholds, FSSAI) are config rows with source URL + verification date, never constants.
+
+## Workflow rules
+- Update `docs/IMPLEMENTATION_STATUS.md` + commit after each phase (git configured locally; never push).
+- Commit messages end with: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+- Don't claim a feature works unless a test or manual run proved it. Record limitations honestly.

@@ -1,0 +1,89 @@
+# DukaanIQ — development stack.
+#   docker compose up -d postgres redis          # infra only (run API/web on host)
+#   docker compose --profile app up -d --build   # full stack in containers
+#   docker compose --profile ml up -d mlflow     # optional MLflow tracking server
+name: dukaaniq
+
+x-api-env: &api-env
+  DATABASE_URL: postgresql+psycopg://${APP_DB_USER:-dukaaniq_app}:${APP_DB_PASSWORD:-dukaaniq_app_dev}@postgres:5432/${POSTGRES_DB:-dukaaniq}
+  DATABASE_ADMIN_URL: postgresql+psycopg://${POSTGRES_USER:-dukaaniq_admin}:${POSTGRES_PASSWORD:-dukaaniq_admin_dev}@postgres:5432/${POSTGRES_DB:-dukaaniq}
+  REDIS_URL: redis://redis:6379/0
+  STORAGE_LOCAL_PATH: /data/objects
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dukaaniq_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dukaaniq_admin_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-dukaaniq}
+      APP_DB_USER: ${APP_DB_USER:-dukaaniq_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-dukaaniq_app_dev}
+    ports: ["${POSTGRES_PORT:-5433}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["${REDIS_PORT:-6380}:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    profiles: ["app"]
+    build: { context: ./services/api, dockerfile: Dockerfile }
+    env_file: [.env]
+    environment: *api-env
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    volumes: [objectstore:/data/objects]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    profiles: ["app"]
+    build: { context: ./services/api, dockerfile: Dockerfile }
+    env_file: [.env]
+    environment: *api-env
+    command: celery -A app.worker.celery_app worker -B --loglevel=INFO --concurrency=2
+    depends_on:
+      api: { condition: service_healthy }
+    volumes: [objectstore:/data/objects]
+
+  web:
+    profiles: ["app"]
+    build:
+      context: ./apps/web
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+  mlflow:
+    profiles: ["ml"]
+    image: ghcr.io/mlflow/mlflow:v2.22.0
+    command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:///mlflow/mlflow.db --artifacts-destination /mlflow/artifacts
+    ports: ["5001:5000"]
+    volumes: [mlflowdata:/mlflow]
+
+volumes:
+  pgdata:
+  redisdata:
+  objectstore:
+  mlflowdata:
