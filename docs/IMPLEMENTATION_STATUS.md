@@ -49,7 +49,36 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   categories, profitability, inventory, wastage, purchases, supplier comparison, expenses; exports audited
 - ✅ Tests validate every figure against a hand-calculated scenario (`tests/test_analytics.py`)
 - ⬜ Forecast + recommendation-impact reports (Phase 5)
-## Phase 5 — Intelligence engine ⬜
+## Phase 5 — Intelligence engine ✅ (backend)
+- ✅ Data quality layer: duplicate bills, missing costs, missing opening stock, negative stock, ledger reconciliation,
+  invalid units, timestamp anomalies, unexplained no-sales days, invoice/GRN mismatch, unusual values; score + events
+- ✅ Forecasting (`app/intelligence/forecasting.py`, pure pandas): 6 baselines (historical mean, seasonal naive,
+  MA7/MA28, weekday mean, Holt-Winters weekly) + global ML (CatBoost / LightGBM / sklearn HistGB) with a gap-based
+  direct strategy (h7, h30) that makes leakage structurally impossible; rolling-origin backtests; WAPE/MAE/RMSE/bias;
+  selection by backtest; empirical 80% intervals; stockout days treated as censored demand; confidence + sufficiency
+- ✅ Event calendar features (wedding season, festivals...) tested by ablation per shop (kept only if they improve
+  backtest WAPE) + descriptive association with CI, labelled "association, not causation"
+- ✅ Cold start: owner estimates blended with early actuals (weight grows to 100% at 14 days)
+- ✅ Product, revenue, bills, category, hourly (profile) and ingredient (recipe-exploded) forecasts
+- ✅ Model registry (versioned, active/retired, artifacts via joblib, optional MLflow logging), evaluations stored
+- ✅ Basket analysis (Apriori up to 3 items: support/confidence/lift/frequency/basket value/combined margin)
+- ✅ Replenishment: lead time + review period demand, safety stock (service level), on hand, open POs, MOQ/pack
+  rounding, shelf-life and max-stock caps, budget allocation by urgency, per-item written explanation
+- ✅ Pricing what-if: GST-aware net price, recipe/WAC cost, elasticity estimated only with real price variation
+  (log-log + weekday controls, |t|≥2), otherwise labelled assumption scenarios + break-even volume change
+- ✅ Offers: combos from basket rules with cannibalisation + break-even uplift (only suggested when plausible),
+  expiry clearance (forecast vs remaining batch), dead stock, happy hours (food businesses, 8+ weeks)
+- ✅ Risk detection: declining revenue, margin reduction, unexpected sales vs forecast interval, cost increases,
+  unusual expenses, repeated count discrepancies, excessive wastage, slow-moving stock, frequent stockouts, supplier
+  delays
+- ✅ Recommendations: lifecycle (new/viewed/accepted/rejected/snoozed/applied/expired/resolved), feedback, dedupe by
+  fingerprint, 30-day reject cooldown, max 7 new alerts per run, explicit approval → *draft* PO / price change (with
+  `prices.manage`) / *draft* promotion; before/after outcome measurement for price changes; Action Centre API
+- ✅ Celery worker (`app.worker`) with nightly beat schedule; API can run jobs inline (`wait` / `JOBS_INLINE`)
+- ✅ Tests: engine mechanics on labelled synthetic data (leakage, metrics, selection, ablation keep/drop, Apriori,
+  elasticity) + API end-to-end
+- 🟡 Promotion performance is observational only (no uplift modelling / controlled experiments yet)
+- 🟡 Weather/temperature features not implemented (no verified provider configured)
 ## Phase 6 — GenAI ⬜
 ## Phase 7 — Hybrid edge/cloud sync 🟡 (tables only: outbox/inbox/cursors/conflicts/edge_nodes)
 ## Phase 8 — Commercial & compliance 🟡 (GST config done; FSSAI/compliance centre/licensing/subscriptions pending)

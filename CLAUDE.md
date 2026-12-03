@@ -18,7 +18,10 @@ retail). Modular monolith. Honest engineering: no fake AI, no fake integrations,
   - `app/core/` config, db (engine, session, RLS context), security (JWT/argon2), deps (auth/permissions), errors, ids (uuid7), money.
   - One folder per domain: `models.py`, `schemas.py`, `service.py`, `router.py`. Routers registered in `app/api_router.py`.
   - `app/models_registry.py` imports every domain's models (Alembic + metadata).
-  - `app/intelligence/` — forecasting, basket, replenishment, pricing, risk, data_quality (pure-python/pandas, testable).
+  - `app/intelligence/` — `forecasting.py` (pure engine), `pipeline.py` (DB load/persist), `data_quality.py`, `basket.py`,
+    `replenishment.py`, `pricing.py`, `offers.py`, `risk.py`, `recommendations.py` (lifecycle/apply), `engine.py`
+    (orchestrator), `router.py` (/intelligence/*). Worker: `app/worker.py` (Celery). Analytics: `app/analytics`,
+    exports: `app/reports`.
 - `apps/web/` — Next.js (App Router, TS, Tailwind v4, shadcn-style components, TanStack Query). One app, separate
   interfaces via route groups: `(owner)` dashboard/back-office, `pos/` full-screen POS, `admin/` platform admin.
 - `infrastructure/` — docker (edge + cloud compose), monitoring, scripts (backup/restore).
@@ -58,6 +61,12 @@ cd apps/web && npm run dev                               # web on :3000
 - UI text via i18n dictionaries (`apps/web/src/i18n/{en,hi}.json`), never hardcoded in components.
 - Before writing the Anthropic provider (Phase 6) invoke the `claude-api` skill for current model ids / SDK usage.
 - Regulatory figures (GST rates/thresholds, FSSAI) are config rows with source URL + verification date, never constants.
+
+## Gotchas learned
+- sklearn HistGradientBoosting must run under `threadpool_limits(2)` (OpenMP oversubscription = 6x slower).
+- `ruff format` is applied; line length 125. Run `uv run ruff check . --fix && uv run ruff format .` before commit.
+- Bill totals are rounded to the rupee (round_off) — compute expected payments accordingly in tests.
+- Sales older than 30 days need `origin` != "online" (e.g. `device_offline`) in tests/imports.
 
 ## Workflow rules
 - Update `docs/IMPLEMENTATION_STATUS.md` + commit after each phase (git configured locally; never push).

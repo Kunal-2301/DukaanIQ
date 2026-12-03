@@ -4,6 +4,7 @@ from app.audit import models as audit_models  # noqa: F401
 from app.customers import models as customer_models  # noqa: F401
 from app.expenses import models as expense_models  # noqa: F401
 from app.identity import models as identity_models  # noqa: F401
+from app.intelligence import models as intelligence_models  # noqa: F401
 from app.inventory import models as inventory_models  # noqa: F401
 from app.organisations import models as organisation_models  # noqa: F401
 from app.procurement import models as procurement_models  # noqa: F401

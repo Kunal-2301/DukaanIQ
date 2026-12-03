@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     database_admin_url: str = "postgresql+psycopg://dukaaniq_admin:dukaaniq_admin_dev@localhost:5433/dukaaniq"
     db_pool_size: int = 10
     redis_url: str = "redis://localhost:6380/0"
+    celery_always_eager: bool = False  # run background jobs inline (tests / single-process edge installs)
+    jobs_inline: bool = False  # API runs forecast jobs synchronously instead of queueing
 
     jwt_secret: str = "change-me-in-every-environment"  # noqa: S105 - dev default; refused in production by get_settings()
     jwt_algorithm: str = "HS256"

@@ -4,6 +4,7 @@ from app.analytics.router import router as analytics_router
 from app.customers.router import router as customers_router
 from app.expenses.router import router as expenses_router
 from app.identity.router import router as auth_router
+from app.intelligence.router import router as intelligence_router
 from app.inventory.router import router as inventory_router
 from app.organisations.router import router as org_router
 from app.procurement.router import router as procurement_router
@@ -33,5 +34,6 @@ for r in (
     promotions_router,
     analytics_router,
     reports_router,
+    intelligence_router,
 ):
     api_router.include_router(r)
