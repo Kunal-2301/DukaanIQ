@@ -8,7 +8,7 @@ QTY = Decimal("0.0001")
 COST = Decimal("0.000001")
 
 
-def D(value: object) -> Decimal:  # noqa: N802 - short constructor used everywhere
+def D(value: object) -> Decimal:
     if value is None:
         return ZERO
     if isinstance(value, Decimal):

@@ -36,7 +36,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             with app.state.db.session() as s:
                 sync_permission_catalogue(s)
                 s.commit()
-        except Exception as e:  # noqa: BLE001 - API should still start (readiness will report the DB issue)
+        except Exception as e:
             log.error("permission_catalogue_sync_failed", error=str(e))
         yield
         app.state.db.dispose()
@@ -85,13 +85,13 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             with app.state.db.engine.connect() as c:
                 c.execute(text("SELECT 1"))
             checks["database"] = "ok"
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             checks["database"] = f"error: {type(e).__name__}"
             ok = False
         try:
             redis.Redis.from_url(settings.redis_url, socket_timeout=0.5, socket_connect_timeout=0.5).ping()
             checks["redis"] = "ok"
-        except Exception:  # noqa: BLE001 - redis is non-critical for billing; report degraded
+        except Exception:
             checks["redis"] = "unavailable"
         body = {"status": "ok" if ok else "error", "mode": settings.deployment_mode, "version": VERSION,
                 "checks": checks}

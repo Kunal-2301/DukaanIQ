@@ -63,13 +63,13 @@ class TenantMixin:
     """Marks a table as tenant-owned. Migrations must enable RLS for every table with this column."""
 
     @declared_attr
-    def org_id(cls) -> Mapped[uuid.UUID]:  # noqa: N805
+    def org_id(cls) -> Mapped[uuid.UUID]:
         return mapped_column(ForeignKey("organisations.id", ondelete="RESTRICT"), index=True)
 
 
 class StoreMixin:
     @declared_attr
-    def store_id(cls) -> Mapped[uuid.UUID]:  # noqa: N805
+    def store_id(cls) -> Mapped[uuid.UUID]:
         return mapped_column(ForeignKey("stores.id", ondelete="RESTRICT"), index=True)
 
 

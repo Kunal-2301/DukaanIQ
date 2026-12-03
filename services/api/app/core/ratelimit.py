@@ -24,7 +24,7 @@ def _redis() -> redis.Redis | None:
     if _client is None:
         try:
             _client = redis.Redis.from_url(get_settings().redis_url, socket_timeout=0.3, socket_connect_timeout=0.3)
-        except Exception:  # noqa: BLE001 - limiter must never break the request path
+        except Exception:
             return None
     return _client
 
