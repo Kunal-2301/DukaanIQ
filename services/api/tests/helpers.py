@@ -9,8 +9,9 @@ from tests.conftest import Api, uniq
 
 
 def product(api: Api, name: str, price: str = "0", **kw: Any) -> dict:
-    return api.post("/products", {"name": name, "selling_price": price, "sku": kw.pop("sku", uniq("SKU")), **kw},
-                    expected=201)
+    return api.post(
+        "/products", {"name": name, "selling_price": price, "sku": kw.pop("sku", uniq("SKU")), **kw}, expected=201
+    )
 
 
 def supplier(api: Api, name: str = "Supplier", **kw: Any) -> dict:

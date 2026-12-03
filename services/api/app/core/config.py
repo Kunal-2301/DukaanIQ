@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
     redis_url: str = "redis://localhost:6380/0"
 
-    jwt_secret: str = "change-me-in-every-environment"
+    jwt_secret: str = "change-me-in-every-environment"  # noqa: S105 - dev default; refused in production by get_settings()
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 30
     refresh_token_days: int = 14

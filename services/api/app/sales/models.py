@@ -59,8 +59,7 @@ class Sale(IdMixin, TenantMixin, StoreMixin, TimestampMixin, Base):
     voided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     void_reason: Mapped[str | None] = mapped_column(String(300))
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
-    items: Mapped[list[SaleItem]] = relationship(lazy="selectin", cascade="all, delete-orphan",
-                                                 order_by="SaleItem.line_no")
+    items: Mapped[list[SaleItem]] = relationship(lazy="selectin", cascade="all, delete-orphan", order_by="SaleItem.line_no")
     payments: Mapped[list[Payment]] = relationship(lazy="selectin", cascade="all, delete-orphan")
 
 
@@ -189,4 +188,3 @@ class CashMovement(IdMixin, TenantMixin, StoreMixin, Base):
     reason: Mapped[str] = mapped_column(String(200))
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[dt.datetime] = mapped_column(default=utcnow, server_default=func.now())
-

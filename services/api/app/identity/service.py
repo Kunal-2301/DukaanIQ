@@ -43,21 +43,29 @@ def register_user(db: Session, data: RegisterIn, *, platform_role: str | None = 
     return user
 
 
-def issue_tokens(db: Session, user: User, org_id: uuid.UUID | None, *, device: str | None, ip: str | None,
-           ua: str | None) -> TokenOut:
+def issue_tokens(
+    db: Session, user: User, org_id: uuid.UUID | None, *, device: str | None, ip: str | None, ua: str | None
+) -> TokenOut:
     s = get_settings()
     token, token_hash = new_refresh_token()
     now = utcnow()
     sess = AuthSession(
-        user_id=user.id, refresh_token_hash=token_hash, device_label=device, ip_address=ip,
-        user_agent=(ua or "")[:300], created_at=now, last_used_at=now,
+        user_id=user.id,
+        refresh_token_hash=token_hash,
+        device_label=device,
+        ip_address=ip,
+        user_agent=(ua or "")[:300],
+        created_at=now,
+        last_used_at=now,
         expires_at=now + dt.timedelta(days=s.refresh_token_days),
     )
     db.add(sess)
     db.flush()
     return TokenOut(
         access_token=create_access_token(user_id=user.id, session_id=sess.id, org_id=org_id),
-        refresh_token=token, expires_in=s.access_token_minutes * 60, active_org_id=org_id,
+        refresh_token=token,
+        expires_in=s.access_token_minutes * 60,
+        active_org_id=org_id,
     )
 
 
@@ -71,8 +79,13 @@ def memberships_for(db: Session, user_id: uuid.UUID) -> list[MembershipOut]:
     ).all()
     return [
         MembershipOut(
-            org_id=o.id, org_name=o.name, business_type=o.business_type, role_code=m.role.code,
-            role_name=m.role.name, is_demo=o.is_demo, onboarding_status=o.onboarding_status,
+            org_id=o.id,
+            org_name=o.name,
+            business_type=o.business_type,
+            role_code=m.role.code,
+            role_name=m.role.name,
+            is_demo=o.is_demo,
+            onboarding_status=o.onboarding_status,
         )
         for m, o in rows
     ]
@@ -121,7 +134,8 @@ def refresh(db: Session, refresh_token: str) -> TokenOut:
     sess.last_used_at = now
     return TokenOut(
         access_token=create_access_token(user_id=user.id, session_id=sess.id, org_id=None),
-        refresh_token=token, expires_in=s.access_token_minutes * 60,
+        refresh_token=token,
+        expires_in=s.access_token_minutes * 60,
     )
 
 

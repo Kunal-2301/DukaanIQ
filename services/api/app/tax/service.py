@@ -18,14 +18,13 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.audit import service as audit
-from app.core.money import ZERO, q2
+from app.core.money import q2
 from app.organisations.models import Organisation, Store
 from app.organisations.service import register_org_init_hook
 from app.tax.models import TaxConfiguration, TaxConfigurationHistory, TaxRate
 
 COLLECTS_GST = {"regular"}
-DOC_TYPE = {"regular": "tax_invoice", "composition": "bill_of_supply", "unregistered": "cash_memo",
-            "unknown": "cash_memo"}
+DOC_TYPE = {"regular": "tax_invoice", "composition": "bill_of_supply", "unregistered": "cash_memo", "unknown": "cash_memo"}
 DOC_TITLE = {"tax_invoice": "Tax Invoice", "bill_of_supply": "Bill of Supply", "cash_memo": "Bill / Cash Memo"}
 
 
@@ -40,18 +39,24 @@ def get_config(db: Session, org_id: uuid.UUID) -> TaxConfiguration:
 
 def snapshot(cfg: TaxConfiguration) -> dict:
     return {
-        "gst_status": cfg.gst_status, "gstin": cfg.gstin, "legal_name": cfg.legal_name,
-        "registration_state_code": cfg.registration_state_code, "composition_category": cfg.composition_category,
-        "prices_include_tax": cfg.prices_include_tax, "verification_status": cfg.verification_status,
+        "gst_status": cfg.gst_status,
+        "gstin": cfg.gstin,
+        "legal_name": cfg.legal_name,
+        "registration_state_code": cfg.registration_state_code,
+        "composition_category": cfg.composition_category,
+        "prices_include_tax": cfg.prices_include_tax,
+        "verification_status": cfg.verification_status,
         "effective_from": cfg.effective_from.isoformat(),
     }
 
 
-def update_config(db: Session, org_id: uuid.UUID, user_id: uuid.UUID | None, changes: dict,
-                  ip: str | None = None) -> TaxConfiguration:
+def update_config(
+    db: Session, org_id: uuid.UUID, user_id: uuid.UUID | None, changes: dict, ip: str | None = None
+) -> TaxConfiguration:
     cfg = get_config(db, org_id)
-    db.add(TaxConfigurationHistory(org_id=org_id, snapshot=snapshot(cfg), changed_by=user_id,
-                                   effective_from=cfg.effective_from))
+    db.add(
+        TaxConfigurationHistory(org_id=org_id, snapshot=snapshot(cfg), changed_by=user_id, effective_from=cfg.effective_from)
+    )
     status_changed = "gst_status" in changes and changes["gst_status"] != cfg.gst_status
     for k, v in changes.items():
         setattr(cfg, k, v)
@@ -63,8 +68,16 @@ def update_config(db: Session, org_id: uuid.UUID, user_id: uuid.UUID | None, cha
         cfg.verified_at = None
         cfg.effective_from = changes.get("effective_from") or dt.date.today()
     db.flush()
-    audit.record(db, "tax.config_changed", org_id=org_id, user_id=user_id, ip=ip, entity_type="tax_configuration",
-                 entity_id=cfg.id, data={"gst_status": cfg.gst_status, "fields": ",".join(sorted(changes))})
+    audit.record(
+        db,
+        "tax.config_changed",
+        org_id=org_id,
+        user_id=user_id,
+        ip=ip,
+        entity_type="tax_configuration",
+        entity_id=cfg.id,
+        data={"gst_status": cfg.gst_status, "fields": ",".join(sorted(changes))},
+    )
     return cfg
 
 
@@ -120,28 +133,34 @@ class TaxContext:
         return self.gst_status in COLLECTS_GST
 
 
-def context_for_sale(cfg: TaxConfiguration, store: Store, org: Organisation,
-                     place_of_supply_state: str | None = None) -> TaxContext:
+def context_for_sale(
+    cfg: TaxConfiguration, store: Store, org: Organisation, place_of_supply_state: str | None = None
+) -> TaxContext:
     seller_state = cfg.registration_state_code or store.state_code or org.state_code
     intra = place_of_supply_state is None or seller_state is None or place_of_supply_state == seller_state
     warnings: list[str] = []
     if cfg.gst_status == "unknown":
-        warnings.append("GST registration status not confirmed: bill issued as a cash memo without GST. "
-                        "Confirm your GST status in Settings > Tax.")
+        warnings.append(
+            "GST registration status not confirmed: bill issued as a cash memo without GST. "
+            "Confirm your GST status in Settings > Tax."
+        )
     if cfg.gst_status == "regular" and not cfg.gstin:
         warnings.append("GST status is 'regular' but no GSTIN is recorded; tax invoices require a GSTIN.")
-    return TaxContext(gst_status=cfg.gst_status, intra_state=intra, document_type=DOC_TYPE[cfg.gst_status],
-                      warnings=warnings)
+    return TaxContext(
+        gst_status=cfg.gst_status, intra_state=intra, document_type=DOC_TYPE[cfg.gst_status], warnings=warnings
+    )
 
 
-def compute_line(ctx: TaxContext, *, amount: Decimal, rate_pct: Decimal, cess_pct: Decimal,
-                 price_includes_tax: bool) -> LineTax:
+def compute_line(
+    ctx: TaxContext, *, amount: Decimal, rate_pct: Decimal, cess_pct: Decimal, price_includes_tax: bool
+) -> LineTax:
     """`amount` = price*qty - discount, as charged. Rounds each component to paise; CGST/SGST split so that
     cgst + sgst == total GST exactly."""
     amount = q2(amount)
     if not ctx.collects_gst or (rate_pct == 0 and cess_pct == 0):
-        return LineTax(taxable_value=amount, rate_pct=Decimal("0.0000") if not ctx.collects_gst else rate_pct,
-                       line_total=amount)
+        return LineTax(
+            taxable_value=amount, rate_pct=Decimal("0.0000") if not ctx.collects_gst else rate_pct, line_total=amount
+        )
     total_rate = rate_pct + cess_pct
     if price_includes_tax:
         taxable = q2(amount * 100 / (100 + total_rate))
@@ -165,8 +184,14 @@ def compute_line(ctx: TaxContext, *, amount: Decimal, rate_pct: Decimal, cess_pc
 
 @register_org_init_hook
 def _init_tax(db: Session, org: Organisation, store: Store, data) -> None:  # type: ignore[no-untyped-def]
-    db.add(TaxConfiguration(
-        org_id=org.id, gst_status=data.gst_status, gstin=data.gstin, legal_name=data.legal_name,
-        registration_state_code=(data.gstin[:2] if data.gstin else data.state_code),
-        effective_from=dt.date.today(), verification_status="self_declared",
-    ))
+    db.add(
+        TaxConfiguration(
+            org_id=org.id,
+            gst_status=data.gst_status,
+            gstin=data.gstin,
+            legal_name=data.legal_name,
+            registration_state_code=(data.gstin[:2] if data.gstin else data.state_code),
+            effective_from=dt.date.today(),
+            verification_status="self_declared",
+        )
+    )

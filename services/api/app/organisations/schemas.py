@@ -194,8 +194,16 @@ class RoleOut(Schema):
 
 class EventIn(Schema):
     name: str = Field(min_length=2, max_length=200)
-    event_type: Literal["festival", "public_holiday", "school_holiday", "wedding_season", "local_event", "business",
-                        "salary_period", "promotion"]
+    event_type: Literal[
+        "festival",
+        "public_holiday",
+        "school_holiday",
+        "wedding_season",
+        "local_event",
+        "business",
+        "salary_period",
+        "promotion",
+    ]
     start_date: dt.date
     end_date: dt.date
     store_id: uuid.UUID | None = None

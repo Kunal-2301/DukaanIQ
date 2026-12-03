@@ -34,7 +34,21 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - ✅ GST rate slabs seeded as reference data with provenance; ⚠ `verified_on` NULL until checked against the official
   CBIC notification text (secondary sources reviewed 2026-12-03)
 
-## Phase 4 — Financial analytics ⬜
+## Phase 4 — Financial analytics ✅ (backend)
+- ✅ P&L over any date range / Indian FY in org timezone: gross sales, discounts, returns, net sales (excl. GST),
+  GST collected, round-off (separate), COGS (WAC), gross profit, wastage, variable vs fixed expenses (periodic expenses
+  spread by day; input GST excluded for regular taxpayers), contribution margin, net operating profit + disclosures
+- ✅ Previous-period comparison, overview (today / same day last week / WoW / MoM; profit fields hidden without
+  `reports.financial`)
+- ✅ Sales series (hour/day/week/month), weekday × hour pattern, payment mix (UPI "recorded" flagged), discount
+  analysis (by cashier/product), returns & voids
+- ✅ Product/category margins, profit share, loss-making / low-margin flags, missing-cost flag
+- ✅ Inventory analytics (valuation, low/out/negative, expiring value, wastage, count discrepancy, turnover)
+- ✅ Customer analytics (capture rate, repeat rate, top customers, monthly new vs returning)
+- ✅ Reports export CSV (formula-injection safe, UTF-8 BOM) / Excel / PDF: sales daily/weekly/monthly, products,
+  categories, profitability, inventory, wastage, purchases, supplier comparison, expenses; exports audited
+- ✅ Tests validate every figure against a hand-calculated scenario (`tests/test_analytics.py`)
+- ⬜ Forecast + recommendation-impact reports (Phase 5)
 ## Phase 5 — Intelligence engine ⬜
 ## Phase 6 — GenAI ⬜
 ## Phase 7 — Hybrid edge/cloud sync 🟡 (tables only: outbox/inbox/cursors/conflicts/edge_nodes)
@@ -47,4 +61,7 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - Negative stock is allowed (billing must never block) and surfaced as a warning + data-quality signal.
 - Stock count variance is measured at posting time.
 - Restaurant inventory is consumed at billing, not at KOT time; cancelled-after-prep items should be logged as wastage.
+- Product-level analytics attribute returns to the original sale; the P&L attributes returns to the return date.
+- Inventory turnover uses current stock value as a proxy for average inventory.
+- PDF reports use built-in Helvetica: Devanagari product names do not render in PDF yet (CSV/Excel are fine).
 - LightGBM needs `brew install libomp` on macOS (works in the Linux Docker image).

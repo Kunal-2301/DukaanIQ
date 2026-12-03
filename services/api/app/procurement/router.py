@@ -32,8 +32,14 @@ def _po_out(db, po: PurchaseOrder) -> s.POOut:  # type: ignore[no-untyped-def]
 
 
 @router.get("/orders")
-def list_orders(sc: View, db: DB, status: str | None = None, supplier_id: uuid.UUID | None = None,
-                limit: Annotated[int, Query(le=200)] = 50, offset: int = 0) -> dict:
+def list_orders(
+    sc: View,
+    db: DB,
+    status: str | None = None,
+    supplier_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(le=200)] = 50,
+    offset: int = 0,
+) -> dict:
     q = select(PurchaseOrder).where(PurchaseOrder.store_id == sc.store_id)
     if status:
         q = q.where(PurchaseOrder.status.in_(status.split(",")))
@@ -88,8 +94,13 @@ def receive(data: s.GrnIn, sc: Receive, db: DB) -> s.GrnOut:
 
 @router.get("/grns")
 def list_grns(sc: View, db: DB, limit: Annotated[int, Query(le=200)] = 50, offset: int = 0) -> list[s.GrnOut]:
-    rows = db.scalars(select(GoodsReceivedNote).where(GoodsReceivedNote.store_id == sc.store_id)
-                      .order_by(GoodsReceivedNote.received_at.desc()).limit(limit).offset(offset))
+    rows = db.scalars(
+        select(GoodsReceivedNote)
+        .where(GoodsReceivedNote.store_id == sc.store_id)
+        .order_by(GoodsReceivedNote.received_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
     return [s.GrnOut.model_validate(g) for g in rows]
 
 
@@ -103,8 +114,14 @@ def record_invoice(data: s.InvoiceIn, sc: Invoice, db: DB) -> dict:
 
 
 @router.get("/invoices", response_model=list[s.InvoiceOut])
-def list_invoices(sc: View, db: DB, supplier_id: uuid.UUID | None = None, status: str | None = None,
-                  limit: Annotated[int, Query(le=200)] = 50, offset: int = 0) -> list[s.InvoiceOut]:
+def list_invoices(
+    sc: View,
+    db: DB,
+    supplier_id: uuid.UUID | None = None,
+    status: str | None = None,
+    limit: Annotated[int, Query(le=200)] = 50,
+    offset: int = 0,
+) -> list[s.InvoiceOut]:
     q = select(PurchaseInvoice).where(PurchaseInvoice.store_id == sc.store_id)
     if supplier_id:
         q = q.where(PurchaseInvoice.supplier_id == supplier_id)
@@ -130,11 +147,19 @@ def create_requisition(data: s.RequisitionIn, sc: View, db: DB) -> dict:
 
 @router.get("/requisitions")
 def list_requisitions(sc: View, db: DB, status: str = "open") -> list[dict]:
-    rows = db.scalars(select(PurchaseRequisition).where(PurchaseRequisition.store_id == sc.store_id,
-                                                        PurchaseRequisition.status == status))
-    return [{"id": str(r.id), "status": r.status, "notes": r.notes, "created_at": r.created_at.isoformat(),
-             "items": [{"product_id": str(i.product_id), "qty": str(i.qty), "note": i.note} for i in r.items]}
-            for r in rows]
+    rows = db.scalars(
+        select(PurchaseRequisition).where(PurchaseRequisition.store_id == sc.store_id, PurchaseRequisition.status == status)
+    )
+    return [
+        {
+            "id": str(r.id),
+            "status": r.status,
+            "notes": r.notes,
+            "created_at": r.created_at.isoformat(),
+            "items": [{"product_id": str(i.product_id), "qty": str(i.qty), "note": i.note} for i in r.items],
+        }
+        for r in rows
+    ]
 
 
 @router.post("/requisitions/{req_id}/convert", response_model=s.POOut)

@@ -43,8 +43,10 @@ class VoidIn(Schema):
 
 @router.get("/categories")
 def categories(ctx: View, db: DB) -> list[dict]:
-    return [{"id": str(c.id), "code": c.code, "name": c.name, "cost_behaviour": c.cost_behaviour,
-             "is_system": c.is_system} for c in service.list_categories(db, ctx.require_org())]
+    return [
+        {"id": str(c.id), "code": c.code, "name": c.name, "cost_behaviour": c.cost_behaviour, "is_system": c.is_system}
+        for c in service.list_categories(db, ctx.require_org())
+    ]
 
 
 @router.post("/categories", status_code=201)
@@ -62,21 +64,52 @@ def create(data: ExpenseIn, ctx: Manage, db: DB) -> dict:
 
 
 @router.get("")
-def list_expenses(ctx: View, db: DB, start: dt.date | None = None, end: dt.date | None = None,
-                  store_id: uuid.UUID | None = None, category_id: uuid.UUID | None = None,
-                  include_void: bool = False, limit: Annotated[int, Query(le=500)] = 100, offset: int = 0) -> dict:
-    rows, total, amount = service.list_expenses(db, ctx.require_org(), start=start, end=end, store_id=store_id,
-                                                category_id=category_id, include_void=include_void, limit=limit,
-                                                offset=offset)
-    return {"items": [{"id": str(e.id), "category_id": str(c.id), "category": c.name,
-                       "cost_behaviour": c.cost_behaviour, "amount": str(e.amount), "tax_amount": str(e.tax_amount),
-                       "expense_date": e.expense_date.isoformat(),
-                       "period_start": e.period_start.isoformat() if e.period_start else None,
-                       "period_end": e.period_end.isoformat() if e.period_end else None,
-                       "store_id": str(e.store_id) if e.store_id else None, "paid_to": e.paid_to,
-                       "payment_method": e.payment_method, "notes": e.notes, "status": e.status,
-                       "void_reason": e.void_reason} for e, c in rows],
-            "total": total, "total_amount": str(amount)}
+def list_expenses(
+    ctx: View,
+    db: DB,
+    start: dt.date | None = None,
+    end: dt.date | None = None,
+    store_id: uuid.UUID | None = None,
+    category_id: uuid.UUID | None = None,
+    include_void: bool = False,
+    limit: Annotated[int, Query(le=500)] = 100,
+    offset: int = 0,
+) -> dict:
+    rows, total, amount = service.list_expenses(
+        db,
+        ctx.require_org(),
+        start=start,
+        end=end,
+        store_id=store_id,
+        category_id=category_id,
+        include_void=include_void,
+        limit=limit,
+        offset=offset,
+    )
+    return {
+        "items": [
+            {
+                "id": str(e.id),
+                "category_id": str(c.id),
+                "category": c.name,
+                "cost_behaviour": c.cost_behaviour,
+                "amount": str(e.amount),
+                "tax_amount": str(e.tax_amount),
+                "expense_date": e.expense_date.isoformat(),
+                "period_start": e.period_start.isoformat() if e.period_start else None,
+                "period_end": e.period_end.isoformat() if e.period_end else None,
+                "store_id": str(e.store_id) if e.store_id else None,
+                "paid_to": e.paid_to,
+                "payment_method": e.payment_method,
+                "notes": e.notes,
+                "status": e.status,
+                "void_reason": e.void_reason,
+            }
+            for e, c in rows
+        ],
+        "total": total,
+        "total_amount": str(amount),
+    }
 
 
 @router.post("/{eid}/void")

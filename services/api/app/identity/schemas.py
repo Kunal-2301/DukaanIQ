@@ -69,6 +69,6 @@ class MeOut(Schema):
 class TokenOut(Schema):
     access_token: str
     refresh_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105
     expires_in: int
     active_org_id: uuid.UUID | None = None

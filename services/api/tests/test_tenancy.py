@@ -33,11 +33,15 @@ def test_rls_blocks_cross_tenant_reads_at_database_level(client, settings):
         assert orgs == [a.org_id]
         # writing a row for another tenant violates the WITH CHECK clause
         try:
-            c.execute(text("INSERT INTO stores (id, org_id, name, code, kind, bill_prefix, is_active, created_at, "
-                           "updated_at) VALUES (:i, :o, 'x', 'X1', 'outlet', 'B', true, now(), now())"),
-                      {"i": str(uuid.uuid4()), "o": b.org_id})
+            c.execute(
+                text(
+                    "INSERT INTO stores (id, org_id, name, code, kind, bill_prefix, is_active, created_at, "
+                    "updated_at) VALUES (:i, :o, 'x', 'X1', 'outlet', 'B', true, now(), now())"
+                ),
+                {"i": str(uuid.uuid4()), "o": b.org_id},
+            )
             raise AssertionError("RLS should have rejected the insert")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             assert "row-level security" in str(e)
     with eng.begin() as c:
         # no tenant context -> nothing visible
@@ -48,14 +52,16 @@ def test_rls_blocks_cross_tenant_reads_at_database_level(client, settings):
 def test_rls_coverage(admin_engine):
     """Every table with an org_id column must have RLS enabled and forced."""
     with admin_engine.connect() as c:
-        rows = c.execute(text("""
+        rows = c.execute(
+            text("""
             SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'public' AND c.relkind = 'r'
               AND (EXISTS (SELECT 1 FROM information_schema.columns col
                            WHERE col.table_name = c.relname AND col.column_name = 'org_id')
                    OR c.relname = 'organisations')
-        """)).all()
+        """)
+        ).all()
     missing = [r[0] for r in rows if not (r[1] and r[2])]
     assert not missing, f"Tables without RLS: {missing}"
     assert len(rows) > 5
@@ -75,5 +81,5 @@ def test_audit_log_is_append_only(client, admin_engine):
         try:
             c.execute(text("UPDATE audit_logs SET action='tampered'"))
             raise AssertionError("audit log update should fail")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             assert "append-only" in str(e)

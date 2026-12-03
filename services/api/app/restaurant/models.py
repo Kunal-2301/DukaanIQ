@@ -36,8 +36,9 @@ class RestaurantOrder(IdMixin, TenantMixin, StoreMixin, TimestampMixin, Base):
     sale_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sales.id"))
     notes: Mapped[str | None] = mapped_column(Text)
     client_txn_id: Mapped[str | None] = mapped_column(String(100))
-    items: Mapped[list[RestaurantOrderItem]] = relationship(lazy="selectin", cascade="all, delete-orphan",
-                                                            order_by="RestaurantOrderItem.created_at")
+    items: Mapped[list[RestaurantOrderItem]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", order_by="RestaurantOrderItem.created_at"
+    )
 
 
 class RestaurantOrderItem(IdMixin, TenantMixin, Base):

@@ -90,7 +90,8 @@ class BusinessEvent(IdMixin, TenantMixin, TimestampMixin, Base):
     __tablename__ = "business_events"
     store_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("stores.id"))
     name: Mapped[str] = mapped_column(String(200))
-    event_type: Mapped[str] = mapped_column(String(30))  # festival|public_holiday|school_holiday|wedding_season|local_event|business
+    # festival | public_holiday | school_holiday | wedding_season | local_event | business
+    event_type: Mapped[str] = mapped_column(String(30))
     start_date: Mapped[dt.date]
     end_date: Mapped[dt.date]
     intensity: Mapped[int] = mapped_column(Integer, default=1)  # owner-estimated 1..3

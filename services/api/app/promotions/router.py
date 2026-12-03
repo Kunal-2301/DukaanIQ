@@ -39,13 +39,22 @@ class StatusIn(Schema):
 
 
 def _out(p: Promotion) -> dict:
-    return {"id": str(p.id), "name": p.name, "kind": p.kind, "rules": p.rules, "status": p.status,
-            "store_id": str(p.store_id) if p.store_id else None,
-            "starts_on": p.starts_on.isoformat() if p.starts_on else None,
-            "ends_on": p.ends_on.isoformat() if p.ends_on else None, "days_of_week": p.days_of_week,
-            "start_hour": p.start_hour, "end_hour": p.end_hour, "expected_impact": p.expected_impact,
-            "recommendation_id": str(p.recommendation_id) if p.recommendation_id else None,
-            "approved_at": p.approved_at.isoformat() if p.approved_at else None}
+    return {
+        "id": str(p.id),
+        "name": p.name,
+        "kind": p.kind,
+        "rules": p.rules,
+        "status": p.status,
+        "store_id": str(p.store_id) if p.store_id else None,
+        "starts_on": p.starts_on.isoformat() if p.starts_on else None,
+        "ends_on": p.ends_on.isoformat() if p.ends_on else None,
+        "days_of_week": p.days_of_week,
+        "start_hour": p.start_hour,
+        "end_hour": p.end_hour,
+        "expected_impact": p.expected_impact,
+        "recommendation_id": str(p.recommendation_id) if p.recommendation_id else None,
+        "approved_at": p.approved_at.isoformat() if p.approved_at else None,
+    }
 
 
 @router.get("")
@@ -86,14 +95,26 @@ def performance(pid: uuid.UUID, ctx: OrgAuth, db: DB) -> dict:
     p = db.scalar(select(Promotion).where(Promotion.id == pid, Promotion.org_id == ctx.org_id))
     if not p:
         raise NotFound("Promotion not found")
-    row = db.execute(select(func.count(func.distinct(SaleItem.sale_id)), func.coalesce(func.sum(SaleItem.qty), 0),
-                            func.coalesce(func.sum(SaleItem.discount_amount), 0),
-                            func.coalesce(func.sum(SaleItem.taxable_value), 0),
-                            func.coalesce(func.sum(SaleItem.cost_total), 0))
-                     .join(Sale, Sale.id == SaleItem.sale_id)
-                     .where(SaleItem.promotion_id == p.id, Sale.status != "voided")).one()
+    row = db.execute(
+        select(
+            func.count(func.distinct(SaleItem.sale_id)),
+            func.coalesce(func.sum(SaleItem.qty), 0),
+            func.coalesce(func.sum(SaleItem.discount_amount), 0),
+            func.coalesce(func.sum(SaleItem.taxable_value), 0),
+            func.coalesce(func.sum(SaleItem.cost_total), 0),
+        )
+        .join(Sale, Sale.id == SaleItem.sale_id)
+        .where(SaleItem.promotion_id == p.id, Sale.status != "voided")
+    ).one()
     bills, qty, disc, net, cost = row
-    return {"promotion_id": str(p.id), "bills": bills, "units": str(qty), "discount_given": str(disc),
-            "net_sales": str(net), "cost_of_goods": str(cost), "contribution": str(net - cost),
-            "note": "Observed results only. Incremental impact versus no promotion is not measured here; compare "
-                    "with the baseline in the promotion's recommendation."}
+    return {
+        "promotion_id": str(p.id),
+        "bills": bills,
+        "units": str(qty),
+        "discount_given": str(disc),
+        "net_sales": str(net),
+        "cost_of_goods": str(cost),
+        "contribution": str(net - cost),
+        "note": "Observed results only. Incremental impact versus no promotion is not measured here; compare "
+        "with the baseline in the promotion's recommendation.",
+    }

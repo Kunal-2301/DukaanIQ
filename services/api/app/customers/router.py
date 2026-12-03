@@ -74,8 +74,7 @@ class FeedbackIn(Schema):
 @router.get("", response_model=Page[CustomerOut])
 def search(ctx: View, db: DB, page: Annotated[PageParams, Depends()]) -> Page[CustomerOut]:
     rows, total = service.search(db, ctx.require_org(), page.q, page.limit, page.offset)
-    return Page(items=[CustomerOut.model_validate(r) for r in rows], total=total, limit=page.limit,
-                offset=page.offset)
+    return Page(items=[CustomerOut.model_validate(r) for r in rows], total=total, limit=page.limit, offset=page.offset)
 
 
 @router.post("", response_model=CustomerOut, status_code=201)
@@ -131,8 +130,7 @@ def export(cid: uuid.UUID, ctx: Manage, db: DB) -> dict:
 
 
 @router.post("/{cid}/anonymise", response_model=CustomerOut)
-def anonymise(cid: uuid.UUID, ctx: Annotated[AuthContext, Depends(require_perm("org.manage"))], db: DB
-              ) -> CustomerOut:
+def anonymise(cid: uuid.UUID, ctx: Annotated[AuthContext, Depends(require_perm("org.manage"))], db: DB) -> CustomerOut:
     c = service.anonymise(db, ctx, cid)
     db.commit()
     return CustomerOut.model_validate(c)

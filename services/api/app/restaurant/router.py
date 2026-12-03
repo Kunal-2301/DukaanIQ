@@ -58,14 +58,33 @@ class BillIn(Schema):
 
 
 def _order(o: RestaurantOrder) -> dict:
-    return {"id": str(o.id), "order_number": o.order_number, "table_id": str(o.table_id) if o.table_id else None,
-            "channel": o.channel, "status": o.status, "covers": o.covers, "opened_at": o.opened_at.isoformat(),
-            "sale_id": str(o.sale_id) if o.sale_id else None, "notes": o.notes,
-            "items": [{"id": str(i.id), "product_id": str(i.product_id), "name": i.name, "qty": str(i.qty),
-                       "unit_price": str(i.unit_price), "notes": i.notes, "status": i.status,
-                       "kot_id": str(i.kot_id) if i.kot_id else None} for i in o.items],
-            "running_total": str(sum((Decimal(i.unit_price) * Decimal(i.qty) for i in o.items
-                                      if i.status != "cancelled"), Decimal(0)))}
+    return {
+        "id": str(o.id),
+        "order_number": o.order_number,
+        "table_id": str(o.table_id) if o.table_id else None,
+        "channel": o.channel,
+        "status": o.status,
+        "covers": o.covers,
+        "opened_at": o.opened_at.isoformat(),
+        "sale_id": str(o.sale_id) if o.sale_id else None,
+        "notes": o.notes,
+        "items": [
+            {
+                "id": str(i.id),
+                "product_id": str(i.product_id),
+                "name": i.name,
+                "qty": str(i.qty),
+                "unit_price": str(i.unit_price),
+                "notes": i.notes,
+                "status": i.status,
+                "kot_id": str(i.kot_id) if i.kot_id else None,
+            }
+            for i in o.items
+        ],
+        "running_total": str(
+            sum((Decimal(i.unit_price) * Decimal(i.qty) for i in o.items if i.status != "cancelled"), Decimal(0))
+        ),
+    }
 
 
 @router.get("/tables")
@@ -82,8 +101,17 @@ def create_table(data: TableIn, sc: Manage, db: DB) -> dict:
 
 @router.post("/orders", status_code=201)
 def open_order(data: OrderIn, sc: Orders, db: DB) -> dict:
-    o = service.open_order(db, sc.auth, sc.store, table_id=data.table_id, channel=data.channel, covers=data.covers,
-                           customer_id=data.customer_id, notes=data.notes, client_txn_id=data.client_txn_id)
+    o = service.open_order(
+        db,
+        sc.auth,
+        sc.store,
+        table_id=data.table_id,
+        channel=data.channel,
+        covers=data.covers,
+        customer_id=data.customer_id,
+        notes=data.notes,
+        client_txn_id=data.client_txn_id,
+    )
     db.commit()
     return _order(o)
 
@@ -128,9 +156,16 @@ def kot_status(kot_id: uuid.UUID, data: KotStatusIn, sc: Orders, db: DB) -> dict
 
 @router.post("/orders/{order_id}/bill", response_model=sales_schemas.SaleCreatedOut)
 def bill(order_id: uuid.UUID, data: BillIn, sc: Bill, db: DB, response: Response) -> sales_schemas.SaleCreatedOut:
-    sale, replayed, warnings = service.bill_order(db, sc.auth, sc.store, order_id,
-                                                  [p.model_dump() for p in data.payments], data.discount,
-                                                  data.customer_phone, data.customer_name)
+    sale, replayed, warnings = service.bill_order(
+        db,
+        sc.auth,
+        sc.store,
+        order_id,
+        [p.model_dump() for p in data.payments],
+        data.discount,
+        data.customer_phone,
+        data.customer_name,
+    )
     db.commit()
     response.status_code = 200 if replayed else 201
     out = sales_schemas.SaleCreatedOut.model_validate(sale)

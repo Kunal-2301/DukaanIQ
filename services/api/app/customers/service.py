@@ -59,8 +59,9 @@ def create(db: Session, ctx: AuthContext, data: dict) -> Customer:
     org_id = ctx.require_org()
     if not data.get("phone") and not data.get("name"):
         raise ValidationFailed("Enter at least a name or a phone number")
-    if data.get("phone") and db.scalar(select(Customer.id).where(Customer.org_id == org_id,
-                                                                 Customer.phone == data["phone"])):
+    if data.get("phone") and db.scalar(
+        select(Customer.id).where(Customer.org_id == org_id, Customer.phone == data["phone"])
+    ):
         raise Conflict("A customer with this phone number already exists")
     c = Customer(org_id=org_id, **data)
     if data.get("marketing_consent"):
@@ -76,8 +77,14 @@ def update(db: Session, ctx: AuthContext, cid: uuid.UUID, data: dict) -> Custome
         raise ValidationFailed("This customer record has been anonymised")
     if "marketing_consent" in data and data["marketing_consent"] != c.marketing_consent:
         c.consent_recorded_at = utcnow()
-        audit.record(db, "customer.consent_changed", ctx=ctx, entity_type="customer", entity_id=c.id,
-                     data={"marketing_consent": data["marketing_consent"]})
+        audit.record(
+            db,
+            "customer.consent_changed",
+            ctx=ctx,
+            entity_type="customer",
+            entity_id=c.id,
+            data={"marketing_consent": data["marketing_consent"]},
+        )
     for k, v in data.items():
         setattr(c, k, v)
     return c
@@ -102,28 +109,48 @@ def earn_points(db: Session, org_id: uuid.UUID, c: Customer, sale_id: uuid.UUID,
 
 
 def reverse_points(db: Session, org_id: uuid.UUID, c: Customer, sale_id: uuid.UUID) -> None:
-    earned = db.scalar(select(func.coalesce(func.sum(LoyaltyEntry.points), 0)).where(
-        LoyaltyEntry.sale_id == sale_id, LoyaltyEntry.customer_id == c.id)) or 0
+    earned = (
+        db.scalar(
+            select(func.coalesce(func.sum(LoyaltyEntry.points), 0)).where(
+                LoyaltyEntry.sale_id == sale_id, LoyaltyEntry.customer_id == c.id
+            )
+        )
+        or 0
+    )
     if earned:
         db.add(LoyaltyEntry(org_id=org_id, customer_id=c.id, sale_id=sale_id, points=-earned, reason="adjust"))
         c.loyalty_points -= earned
 
 
-def add_credit(db: Session, org_id: uuid.UUID, c: Customer, amount: Decimal, *, sale_id: uuid.UUID | None,
-               user_id: uuid.UUID | None, method: str | None = None, note: str | None = None) -> None:
-    db.add(CustomerCreditEntry(org_id=org_id, customer_id=c.id, sale_id=sale_id, amount=q2(amount), method=method,
-                               note=note, created_by=user_id))
+def add_credit(
+    db: Session,
+    org_id: uuid.UUID,
+    c: Customer,
+    amount: Decimal,
+    *,
+    sale_id: uuid.UUID | None,
+    user_id: uuid.UUID | None,
+    method: str | None = None,
+    note: str | None = None,
+) -> None:
+    db.add(
+        CustomerCreditEntry(
+            org_id=org_id, customer_id=c.id, sale_id=sale_id, amount=q2(amount), method=method, note=note, created_by=user_id
+        )
+    )
     c.credit_balance = q2(Decimal(c.credit_balance) + amount)
 
 
-def receive_credit_payment(db: Session, ctx: AuthContext, cid: uuid.UUID, amount: Decimal, method: str,
-                           note: str | None) -> Customer:
+def receive_credit_payment(
+    db: Session, ctx: AuthContext, cid: uuid.UUID, amount: Decimal, method: str, note: str | None
+) -> Customer:
     c = get_customer(db, ctx.require_org(), cid)
     if amount <= 0 or amount > Decimal(c.credit_balance):
         raise ValidationFailed(f"Amount must be between ₹0 and the outstanding ₹{c.credit_balance}")
     add_credit(db, c.org_id, c, -amount, sale_id=None, user_id=ctx.user_id, method=method, note=note)
-    audit.record(db, "customer.credit_received", ctx=ctx, entity_type="customer", entity_id=c.id,
-                 data={"amount": str(amount)})
+    audit.record(
+        db, "customer.credit_received", ctx=ctx, entity_type="customer", entity_id=c.id, data={"amount": str(amount)}
+    )
     return c
 
 
@@ -144,12 +171,25 @@ def export_data(db: Session, ctx: AuthContext, cid: uuid.UUID) -> dict:
     sales = db.scalars(select(Sale).where(Sale.customer_id == c.id).order_by(Sale.sold_at)).all()
     audit.record(db, "customer.data_exported", ctx=ctx, entity_type="customer", entity_id=c.id)
     return {
-        "profile": {"name": c.name, "phone": c.phone, "email": c.email, "gstin": c.gstin, "notes": c.notes,
-                    "marketing_consent": c.marketing_consent, "loyalty_points": c.loyalty_points,
-                    "credit_balance": str(c.credit_balance)},
-        "purchases": [{"bill_number": s.bill_number, "date": s.sold_at.isoformat(), "total": str(s.grand_total),
-                       "items": [{"name": i.name, "qty": str(i.qty), "amount": str(i.line_total)} for i in s.items]}
-                      for s in sales],
+        "profile": {
+            "name": c.name,
+            "phone": c.phone,
+            "email": c.email,
+            "gstin": c.gstin,
+            "notes": c.notes,
+            "marketing_consent": c.marketing_consent,
+            "loyalty_points": c.loyalty_points,
+            "credit_balance": str(c.credit_balance),
+        },
+        "purchases": [
+            {
+                "bill_number": s.bill_number,
+                "date": s.sold_at.isoformat(),
+                "total": str(s.grand_total),
+                "items": [{"name": i.name, "qty": str(i.qty), "amount": str(i.line_total)} for i in s.items],
+            }
+            for s in sales
+        ],
     }
 
 
@@ -168,11 +208,16 @@ def anonymise(db: Session, ctx: AuthContext, cid: uuid.UUID) -> Customer:
     return c
 
 
-def add_feedback(db: Session, org_id: uuid.UUID, customer_id: uuid.UUID | None, sale_id: uuid.UUID | None,
-                 rating: int, comment: str | None) -> CustomerFeedback:
+def add_feedback(
+    db: Session,
+    org_id: uuid.UUID,
+    customer_id: uuid.UUID | None,
+    sale_id: uuid.UUID | None,
+    rating: int,
+    comment: str | None,
+) -> CustomerFeedback:
     if not 1 <= rating <= 5:
         raise ValidationFailed("Rating must be 1 to 5")
     fb = CustomerFeedback(org_id=org_id, customer_id=customer_id, sale_id=sale_id, rating=rating, comment=comment)
     db.add(fb)
     return fb
-

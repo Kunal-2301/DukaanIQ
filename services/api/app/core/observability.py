@@ -18,7 +18,9 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from app.core.config import Settings
 
 HTTP_LATENCY = Histogram(
-    "dukaaniq_http_request_seconds", "HTTP request latency", ["method", "route", "status"],
+    "dukaaniq_http_request_seconds",
+    "HTTP request latency",
+    ["method", "route", "status"],
     buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10),
 )
 HTTP_ERRORS = Counter("dukaaniq_http_errors_total", "HTTP 5xx responses", ["route"])
@@ -83,8 +85,9 @@ def install_observability(app: FastAPI, settings: Settings) -> None:
     if settings.sentry_dsn:
         import sentry_sdk
 
-        sentry_sdk.init(dsn=settings.sentry_dsn, environment=settings.environment, send_default_pii=False,
-                        traces_sample_rate=0.05)
+        sentry_sdk.init(
+            dsn=settings.sentry_dsn, environment=settings.environment, send_default_pii=False, traces_sample_rate=0.05
+        )
 
     if settings.otel_exporter_otlp_endpoint:
         from opentelemetry import trace

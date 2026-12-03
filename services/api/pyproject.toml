@@ -61,7 +61,7 @@ ignore = ["S101", "B008", "RUF012", "S311", "RUF001", "RUF002", "RUF003", "UP046
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "B"]
-"migrations/*" = ["E501"]
+"migrations/*" = ["E501", "W291", "S608"]  # DDL built from internal table-name constants
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

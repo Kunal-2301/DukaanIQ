@@ -54,8 +54,7 @@ def switch_org(data: SwitchOrgIn, ctx: Auth, db: DB) -> TokenOut:
     token = service.switch_org(db, ctx.user, ctx.session_id, data.org_id)
     s = get_settings()
     # Refresh token is unchanged; only a new access token carrying the org claim is issued.
-    return TokenOut(access_token=token, refresh_token="", expires_in=s.access_token_minutes * 60,
-                    active_org_id=data.org_id)
+    return TokenOut(access_token=token, refresh_token="", expires_in=s.access_token_minutes * 60, active_org_id=data.org_id)
 
 
 @router.get("/me", response_model=MeOut)

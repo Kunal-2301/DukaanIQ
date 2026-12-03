@@ -66,18 +66,29 @@ class RateIn(Schema):
 def _out(cfg) -> TaxConfigOut:  # type: ignore[no-untyped-def]
     doc = service.DOC_TYPE[cfg.gst_status]
     guidance = {
-        "unregistered": ["Bills are issued as plain cash memos. Do not show or collect GST on them.",
-                         "If your turnover may cross the GST registration threshold, check the GST portal "
-                         "(https://www.gst.gov.in/) or consult a tax professional."],
-        "composition": ["Composition dealers issue a Bill of Supply and must not collect tax from customers.",
-                        "Composition tax is paid by the business from its own funds; it is reported separately."],
-        "regular": ["Tax invoices show CGST+SGST for intra-state and IGST for inter-state supplies.",
-                    "Assign the correct GST rate and HSN code to each product."],
-        "unknown": ["Your GST status is not confirmed. Bills are issued as cash memos without GST until you "
-                    "update this setting."],
+        "unregistered": [
+            "Bills are issued as plain cash memos. Do not show or collect GST on them.",
+            "If your turnover may cross the GST registration threshold, check the GST portal "
+            "(https://www.gst.gov.in/) or consult a tax professional.",
+        ],
+        "composition": [
+            "Composition dealers issue a Bill of Supply and must not collect tax from customers.",
+            "Composition tax is paid by the business from its own funds; it is reported separately.",
+        ],
+        "regular": [
+            "Tax invoices show CGST+SGST for intra-state and IGST for inter-state supplies.",
+            "Assign the correct GST rate and HSN code to each product.",
+        ],
+        "unknown": [
+            "Your GST status is not confirmed. Bills are issued as cash memos without GST until you update this setting."
+        ],
     }[cfg.gst_status]
-    return TaxConfigOut(**{k: getattr(cfg, k) for k in TaxConfigOut.model_fields if hasattr(cfg, k)},
-                        document_type=doc, document_title=service.DOC_TITLE[doc], guidance=guidance)
+    return TaxConfigOut(
+        **{k: getattr(cfg, k) for k in TaxConfigOut.model_fields if hasattr(cfg, k)},
+        document_type=doc,
+        document_title=service.DOC_TITLE[doc],
+        guidance=guidance,
+    )
 
 
 @router.get("/config", response_model=TaxConfigOut)
@@ -99,11 +110,22 @@ def update_config(data: TaxConfigIn, ctx: Configure, db: DB, request: Request) -
 
 @router.get("/rates")
 def rates(ctx: OrgAuth, db: DB, on: dt.date | None = None) -> list[dict]:
-    return [{"id": str(r.id), "code": r.code, "name": r.name, "rate_pct": str(r.rate_pct), "cess_pct": str(r.cess_pct),
-             "effective_from": r.effective_from.isoformat(),
-             "effective_to": r.effective_to.isoformat() if r.effective_to else None, "platform": r.org_id is None,
-             "source_url": r.source_url, "verified_on": r.verified_on.isoformat() if r.verified_on else None,
-             "notes": r.notes} for r in service.list_rates(db, ctx.require_org(), on or dt.date.today())]
+    return [
+        {
+            "id": str(r.id),
+            "code": r.code,
+            "name": r.name,
+            "rate_pct": str(r.rate_pct),
+            "cess_pct": str(r.cess_pct),
+            "effective_from": r.effective_from.isoformat(),
+            "effective_to": r.effective_to.isoformat() if r.effective_to else None,
+            "platform": r.org_id is None,
+            "source_url": r.source_url,
+            "verified_on": r.verified_on.isoformat() if r.verified_on else None,
+            "notes": r.notes,
+        }
+        for r in service.list_rates(db, ctx.require_org(), on or dt.date.today())
+    ]
 
 
 @router.post("/rates", status_code=201)
@@ -121,8 +143,16 @@ def history(ctx: Configure, db: DB) -> list[dict]:
 
     from app.tax.models import TaxConfigurationHistory
 
-    rows = db.scalars(select(TaxConfigurationHistory).where(TaxConfigurationHistory.org_id == ctx.org_id)
-                      .order_by(TaxConfigurationHistory.created_at.desc()))
-    return [{"snapshot": r.snapshot, "changed_by": str(r.changed_by) if r.changed_by else None,
-             "created_at": r.created_at.isoformat()} for r in rows]
-
+    rows = db.scalars(
+        select(TaxConfigurationHistory)
+        .where(TaxConfigurationHistory.org_id == ctx.org_id)
+        .order_by(TaxConfigurationHistory.created_at.desc())
+    )
+    return [
+        {
+            "snapshot": r.snapshot,
+            "changed_by": str(r.changed_by) if r.changed_by else None,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]

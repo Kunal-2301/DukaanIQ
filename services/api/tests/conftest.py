@@ -21,8 +21,8 @@ os.environ.update(
         "LOGIN_RATE_LIMIT_PER_MINUTE": "100000",
         "JWT_SECRET": "test-secret-not-for-production-use-0123456789",
         "LLM_PROVIDER": "none",
-        "STORAGE_LOCAL_PATH": "/tmp/dukaaniq-test-objects",  # noqa: S108
-        "MODEL_ARTIFACT_PATH": "/tmp/dukaaniq-test-models",  # noqa: S108
+        "STORAGE_LOCAL_PATH": "/tmp/dukaaniq-test-objects",
+        "MODEL_ARTIFACT_PATH": "/tmp/dukaaniq-test-models",
         "LOG_LEVEL": "WARNING",
     }
 )
@@ -128,8 +128,15 @@ def register(client: TestClient, email: str | None = None, password: str = "Pass
 
 def make_business(client: TestClient, business_type: str = "kirana", **extra: Any) -> Api:
     token, email = register(client)
-    body = {"name": f"Shop {uniq()}", "business_type": business_type, "state": "Delhi", "state_code": "07",
-            "city": "New Delhi", "pincode": "110001", **extra}
+    body = {
+        "name": f"Shop {uniq()}",
+        "business_type": business_type,
+        "state": "Delhi",
+        "state_code": "07",
+        "city": "New Delhi",
+        "pincode": "110001",
+        **extra,
+    }
     r = client.post("/api/v1/orgs", json=body, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 201, r.text
     data = r.json()
@@ -141,8 +148,11 @@ def make_business(client: TestClient, business_type: str = "kirana", **extra: An
 
 def add_member(owner: Api, role_code: str) -> Api:
     email = f"{uniq()}@example.com"
-    owner.post("/members", {"email": email, "full_name": f"{role_code} user", "role_code": role_code,
-                            "temporary_password": "TempPassw0rd!"}, expected=201)
+    owner.post(
+        "/members",
+        {"email": email, "full_name": f"{role_code} user", "role_code": role_code, "temporary_password": "TempPassw0rd!"},
+        expected=201,
+    )
     r = owner.c.post("/api/v1/auth/login", json={"email": email, "password": "TempPassw0rd!"})
     assert r.status_code == 200, r.text
     return Api(owner.c, r.json()["access_token"], owner.org_id, owner.store_id)

@@ -78,8 +78,7 @@ class PaymentIn(Schema):
 
 
 @router.get("", response_model=Page[SupplierOut])
-def list_suppliers(ctx: View, db: DB, page: Annotated[PageParams, Depends()], active_only: bool = True
-                   ) -> Page[SupplierOut]:
+def list_suppliers(ctx: View, db: DB, page: Annotated[PageParams, Depends()], active_only: bool = True) -> Page[SupplierOut]:
     q = select(Supplier).where(Supplier.org_id == ctx.require_org())
     if active_only:
         q = q.where(Supplier.is_active.is_(True))
@@ -110,14 +109,24 @@ def compare(product_id: uuid.UUID, ctx: View, db: DB) -> dict:
 
 @router.get("/prices")
 def prices(ctx: View, db: DB, product_id: uuid.UUID | None = None, supplier_id: uuid.UUID | None = None) -> list[dict]:
-    return [{"id": str(p.id), "supplier_id": str(p.supplier_id), "supplier_name": sn, "product_id": str(p.product_id),
-             "product_name": pn, "price": str(p.price), "unit_code": p.unit_code,
-             "price_per_stock_unit": str(p.price_per_stock_unit), "source": p.source, "source_ref": p.source_ref,
-             "observed_on": p.observed_on.isoformat(),
-             "valid_until": p.valid_until.isoformat() if p.valid_until else None,
-             "verification_status": p.verification_status}
-            for p, sn, pn in service.price_history(db, ctx.require_org(), product_id=product_id,
-                                                   supplier_id=supplier_id)]
+    return [
+        {
+            "id": str(p.id),
+            "supplier_id": str(p.supplier_id),
+            "supplier_name": sn,
+            "product_id": str(p.product_id),
+            "product_name": pn,
+            "price": str(p.price),
+            "unit_code": p.unit_code,
+            "price_per_stock_unit": str(p.price_per_stock_unit),
+            "source": p.source,
+            "source_ref": p.source_ref,
+            "observed_on": p.observed_on.isoformat(),
+            "valid_until": p.valid_until.isoformat() if p.valid_until else None,
+            "verification_status": p.verification_status,
+        }
+        for p, sn, pn in service.price_history(db, ctx.require_org(), product_id=product_id, supplier_id=supplier_id)
+    ]
 
 
 @router.get("/{sid}", response_model=SupplierOut)
@@ -137,20 +146,30 @@ def update(sid: uuid.UUID, data: SupplierIn, ctx: Manage, db: DB) -> SupplierOut
 @router.get("/{sid}/summary")
 def summary(sid: uuid.UUID, ctx: View, db: DB) -> dict:
     sup = service.get_supplier(db, ctx.require_org(), sid)
-    return {"balance": service.balance(db, ctx.require_org(), sup),
-            "performance": service.performance(db, ctx.require_org(), sup)}
+    return {
+        "balance": service.balance(db, ctx.require_org(), sup),
+        "performance": service.performance(db, ctx.require_org(), sup),
+    }
 
 
 @router.get("/{sid}/catalogue")
 def catalogue(sid: uuid.UUID, ctx: View, db: DB) -> list[dict]:
     service.get_supplier(db, ctx.require_org(), sid)
     rows = db.scalars(select(SupplierProduct).where(SupplierProduct.supplier_id == sid))
-    return [{"product_id": str(r.product_id), "purchase_unit_code": r.purchase_unit_code,
-             "units_per_purchase_unit": str(r.units_per_purchase_unit),
-             "last_price": str(r.last_price) if r.last_price is not None else None,
-             "last_price_on": r.last_price_on.isoformat() if r.last_price_on else None, "moq": str(r.moq),
-             "lead_time_days": r.lead_time_days, "is_preferred": r.is_preferred, "supplier_sku": r.supplier_sku}
-            for r in rows]
+    return [
+        {
+            "product_id": str(r.product_id),
+            "purchase_unit_code": r.purchase_unit_code,
+            "units_per_purchase_unit": str(r.units_per_purchase_unit),
+            "last_price": str(r.last_price) if r.last_price is not None else None,
+            "last_price_on": r.last_price_on.isoformat() if r.last_price_on else None,
+            "moq": str(r.moq),
+            "lead_time_days": r.lead_time_days,
+            "is_preferred": r.is_preferred,
+            "supplier_sku": r.supplier_sku,
+        }
+        for r in rows
+    ]
 
 
 @router.put("/{sid}/catalogue")
@@ -158,14 +177,32 @@ def upsert_catalogue(sid: uuid.UUID, data: CatalogueIn, ctx: Manage, db: DB) -> 
     org_id = ctx.require_org()
     sup = service.get_supplier(db, org_id, sid)
     p = get_product(db, org_id, data.product_id)
-    sp = service.upsert_supplier_product(db, org_id, sup, p, purchase_unit_code=data.purchase_unit_code,
-                                         units_per_purchase_unit=data.units_per_purchase_unit, price=data.price,
-                                         moq=data.moq, lead_time_days=data.lead_time_days,
-                                         supplier_sku=data.supplier_sku, is_preferred=data.is_preferred)
+    sp = service.upsert_supplier_product(
+        db,
+        org_id,
+        sup,
+        p,
+        purchase_unit_code=data.purchase_unit_code,
+        units_per_purchase_unit=data.units_per_purchase_unit,
+        price=data.price,
+        moq=data.moq,
+        lead_time_days=data.lead_time_days,
+        supplier_sku=data.supplier_sku,
+        is_preferred=data.is_preferred,
+    )
     if data.price is not None:
-        service.record_price(db, org_id, sup.id, p, price=data.price, unit_code=sp.purchase_unit_code,
-                             source="manual", observed_on=dt.date.today(),
-                             per_stock_factor=sp.units_per_purchase_unit, verification_status="unverified")
+        service.record_price(
+            db,
+            org_id,
+            sup.id,
+            p,
+            price=data.price,
+            unit_code=sp.purchase_unit_code,
+            source="manual",
+            observed_on=dt.date.today(),
+            per_stock_factor=sp.units_per_purchase_unit,
+            verification_status="unverified",
+        )
     db.commit()
     return {"product_id": str(p.id), "purchase_unit_code": sp.purchase_unit_code}
 
@@ -174,15 +211,32 @@ def upsert_catalogue(sid: uuid.UUID, data: CatalogueIn, ctx: Manage, db: DB) -> 
 def quotation(sid: uuid.UUID, data: QuotationIn, ctx: Manage, db: DB) -> dict:
     org_id = ctx.require_org()
     sup = service.get_supplier(db, org_id, sid)
-    q = SupplierQuotation(org_id=org_id, supplier_id=sup.id, quote_ref=data.quote_ref, quote_date=data.quote_date,
-                          valid_until=data.valid_until, notes=data.notes)
+    q = SupplierQuotation(
+        org_id=org_id,
+        supplier_id=sup.id,
+        quote_ref=data.quote_ref,
+        quote_date=data.quote_date,
+        valid_until=data.valid_until,
+        notes=data.notes,
+    )
     db.add(q)
     db.flush()
     for ln in data.lines:
         p = get_product(db, org_id, ln.product_id)
-        service.record_price(db, org_id, sup.id, p, price=ln.price, unit_code=ln.unit_code, source="quotation",
-                             source_ref=str(q.id), observed_on=data.quote_date, valid_until=data.valid_until,
-                             min_qty=ln.min_qty, verification_status="unverified")
+        service.record_price(
+            db,
+            org_id,
+            sup.id,
+            p,
+            price=ln.price,
+            unit_code=ln.unit_code,
+            source="quotation",
+            source_ref=str(q.id),
+            observed_on=data.quote_date,
+            valid_until=data.valid_until,
+            min_qty=ln.min_qty,
+            verification_status="unverified",
+        )
     db.commit()
     return {"id": str(q.id), "lines": len(data.lines)}
 
@@ -190,15 +244,24 @@ def quotation(sid: uuid.UUID, data: QuotationIn, ctx: Manage, db: DB) -> dict:
 @router.get("/{sid}/payments")
 def payments(sid: uuid.UUID, ctx: View, db: DB) -> list[dict]:
     sup = service.get_supplier(db, ctx.require_org(), sid)
-    return [{"id": str(p.id), "amount": str(p.amount), "method": p.method, "paid_on": p.paid_on.isoformat(),
-             "reference": p.reference, "purchase_invoice_id": str(p.purchase_invoice_id) if p.purchase_invoice_id
-             else None} for p in service.list_payments(db, sup)]
+    return [
+        {
+            "id": str(p.id),
+            "amount": str(p.amount),
+            "method": p.method,
+            "paid_on": p.paid_on.isoformat(),
+            "reference": p.reference,
+            "purchase_invoice_id": str(p.purchase_invoice_id) if p.purchase_invoice_id else None,
+        }
+        for p in service.list_payments(db, sup)
+    ]
 
 
 @router.post("/{sid}/payments", status_code=201)
 def pay(sid: uuid.UUID, data: PaymentIn, ctx: Pay, db: DB) -> dict:
     sup = service.get_supplier(db, ctx.require_org(), sid)
-    p = service.record_payment(db, ctx, sup, data.amount, data.method, data.paid_on, data.reference,
-                               data.purchase_invoice_id, data.notes)
+    p = service.record_payment(
+        db, ctx, sup, data.amount, data.method, data.paid_on, data.reference, data.purchase_invoice_id, data.notes
+    )
     db.commit()
     return {"id": str(p.id), "amount": str(p.amount)}

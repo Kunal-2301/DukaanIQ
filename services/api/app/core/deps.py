@@ -107,9 +107,7 @@ def get_auth(
         except ValueError as e:
             raise ValidationFailed("Invalid organisation id") from e
         # Membership lookup is permitted by the memberships RLS policy (user_id = app.current_user_id).
-        m = db.scalar(
-            select(Membership).where(Membership.org_id == org_id, Membership.user_id == user_id)
-        )
+        m = db.scalar(select(Membership).where(Membership.org_id == org_id, Membership.user_id == user_id))
         if not m or m.status != "active":
             raise Forbidden("You are not a member of this business", code="not_a_member")
         set_tenant(db, org_id, user_id=user_id)

@@ -40,11 +40,17 @@ def create_sale(data: s.SaleIn, sc: Create, db: DB, response: Response) -> s.Sal
 
 
 @router.get("/sales")
-def list_sales(sc: View, db: DB, start: dt.datetime | None = None, end: dt.datetime | None = None,
-               status: str | None = None, q: str | None = None, limit: Annotated[int, Query(le=200)] = 50,
-               offset: int = 0) -> dict:
-    rows, total = service.list_sales(db, sc.store, start=start, end=end, status=status, q=q, limit=limit,
-                                     offset=offset)
+def list_sales(
+    sc: View,
+    db: DB,
+    start: dt.datetime | None = None,
+    end: dt.datetime | None = None,
+    status: str | None = None,
+    q: str | None = None,
+    limit: Annotated[int, Query(le=200)] = 50,
+    offset: int = 0,
+) -> dict:
+    rows, total = service.list_sales(db, sc.store, start=start, end=end, status=status, q=q, limit=limit, offset=offset)
     items = []
     for r in rows:
         o = s.SaleListOut.model_validate(r)
@@ -65,14 +71,22 @@ def get_sale(sale_id: uuid.UUID, sc: View, db: DB) -> s.SaleOut:
 
 
 @router.get("/sales/{sale_id}/receipt")
-def receipt(sale_id: uuid.UUID, sc: View, db: DB,
-            format: Literal["json", "text", "pdf"] = "json", width: Annotated[int, Query(ge=58, le=80)] = 58):  # noqa: A002
+def receipt(
+    sale_id: uuid.UUID,
+    sc: View,
+    db: DB,
+    format: Literal["json", "text", "pdf"] = "json",
+    width: Annotated[int, Query(ge=58, le=80)] = 58,
+):
     data = receipts.receipt_data(db, service.get_sale(db, sc.org_id, sale_id))
     if format == "text":
         return PlainTextResponse(receipts.text_receipt(data, width))
     if format == "pdf":
-        return Response(receipts.pdf_invoice(data), media_type="application/pdf",
-                        headers={"Content-Disposition": f'inline; filename="{data["bill_number"].replace("/", "-")}.pdf"'})
+        return Response(
+            receipts.pdf_invoice(data),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{data["bill_number"].replace("/", "-")}.pdf"'},
+        )
     return data
 
 
@@ -129,4 +143,3 @@ def close_session(sid: uuid.UUID, data: s.CloseSessionIn, sc: Register, db: DB) 
     rs = service.close_session(db, sc.auth, sc.store, sid, data.counted_cash, data.notes)
     db.commit()
     return s.SessionOut.model_validate(rs)
-

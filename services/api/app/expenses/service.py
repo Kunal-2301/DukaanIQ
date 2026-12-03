@@ -17,11 +17,17 @@ from app.organisations.service import register_org_init_hook
 
 # cost_behaviour: "variable" costs scale with sales and reduce contribution margin; "fixed" are operating overheads.
 DEFAULT_CATEGORIES = [
-    ("rent", "Rent", "fixed"), ("salaries", "Salaries & wages", "fixed"), ("electricity", "Electricity", "fixed"),
-    ("gas", "Gas / fuel", "variable"), ("internet", "Internet & phone", "fixed"),
-    ("delivery_commission", "Delivery platform commission", "variable"), ("maintenance", "Maintenance", "fixed"),
-    ("marketing", "Marketing", "fixed"), ("transport", "Transportation", "variable"),
-    ("packaging", "Packaging (not in recipes)", "variable"), ("payment_fees", "Payment / card fees", "variable"),
+    ("rent", "Rent", "fixed"),
+    ("salaries", "Salaries & wages", "fixed"),
+    ("electricity", "Electricity", "fixed"),
+    ("gas", "Gas / fuel", "variable"),
+    ("internet", "Internet & phone", "fixed"),
+    ("delivery_commission", "Delivery platform commission", "variable"),
+    ("maintenance", "Maintenance", "fixed"),
+    ("marketing", "Marketing", "fixed"),
+    ("transport", "Transportation", "variable"),
+    ("packaging", "Packaging (not in recipes)", "variable"),
+    ("payment_fees", "Payment / card fees", "variable"),
     ("other", "Other", "fixed"),
 ]
 
@@ -33,8 +39,7 @@ def _seed(db: Session, org: Organisation, store: Store, data) -> None:  # type: 
 
 
 def list_categories(db: Session, org_id: uuid.UUID) -> list[ExpenseCategory]:
-    return list(db.scalars(select(ExpenseCategory).where(ExpenseCategory.org_id == org_id)
-                           .order_by(ExpenseCategory.name)))
+    return list(db.scalars(select(ExpenseCategory).where(ExpenseCategory.org_id == org_id).order_by(ExpenseCategory.name)))
 
 
 def create_category(db: Session, org_id: uuid.UUID, code: str, name: str, cost_behaviour: str) -> ExpenseCategory:
@@ -49,12 +54,12 @@ def create_category(db: Session, org_id: uuid.UUID, code: str, name: str, cost_b
 def create(db: Session, ctx: AuthContext, data: dict) -> Expense:
     org_id = ctx.require_org()
     if data.get("client_txn_id"):
-        prior = db.scalar(select(Expense).where(Expense.org_id == org_id,
-                                                Expense.client_txn_id == data["client_txn_id"]))
+        prior = db.scalar(select(Expense).where(Expense.org_id == org_id, Expense.client_txn_id == data["client_txn_id"]))
         if prior:
             return prior
-    cat = db.scalar(select(ExpenseCategory).where(ExpenseCategory.id == data["category_id"],
-                                                  ExpenseCategory.org_id == org_id))
+    cat = db.scalar(
+        select(ExpenseCategory).where(ExpenseCategory.id == data["category_id"], ExpenseCategory.org_id == org_id)
+    )
     if not cat:
         raise NotFound("Expense category not found")
     if data.get("store_id"):
@@ -71,8 +76,14 @@ def create(db: Session, ctx: AuthContext, data: dict) -> Expense:
     e = Expense(org_id=org_id, recorded_by=ctx.user_id, **data)
     db.add(e)
     db.flush()
-    audit.record(db, "expense.recorded", ctx=ctx, entity_type="expense", entity_id=e.id,
-                 data={"amount": str(e.amount), "category": cat.code})
+    audit.record(
+        db,
+        "expense.recorded",
+        ctx=ctx,
+        entity_type="expense",
+        entity_id=e.id,
+        data={"amount": str(e.amount), "category": cat.code},
+    )
     return e
 
 
@@ -83,16 +94,34 @@ def void(db: Session, ctx: AuthContext, eid: uuid.UUID, reason: str) -> Expense:
     if e.status == "void":
         raise ValidationFailed("Already voided")
     e.status, e.void_reason = "void", reason
-    audit.record(db, "expense.voided", ctx=ctx, entity_type="expense", entity_id=e.id,
-                 data={"amount": str(e.amount), "reason": reason})
+    audit.record(
+        db,
+        "expense.voided",
+        ctx=ctx,
+        entity_type="expense",
+        entity_id=e.id,
+        data={"amount": str(e.amount), "reason": reason},
+    )
     return e
 
 
-def list_expenses(db: Session, org_id: uuid.UUID, *, start: dt.date | None, end: dt.date | None,
-                  store_id: uuid.UUID | None, category_id: uuid.UUID | None, include_void: bool, limit: int,
-                  offset: int) -> tuple[list[tuple[Expense, ExpenseCategory]], int, Decimal]:
-    q = select(Expense, ExpenseCategory).join(ExpenseCategory, ExpenseCategory.id == Expense.category_id).where(
-        Expense.org_id == org_id)
+def list_expenses(
+    db: Session,
+    org_id: uuid.UUID,
+    *,
+    start: dt.date | None,
+    end: dt.date | None,
+    store_id: uuid.UUID | None,
+    category_id: uuid.UUID | None,
+    include_void: bool,
+    limit: int,
+    offset: int,
+) -> tuple[list[tuple[Expense, ExpenseCategory]], int, Decimal]:
+    q = (
+        select(Expense, ExpenseCategory)
+        .join(ExpenseCategory, ExpenseCategory.id == Expense.category_id)
+        .where(Expense.org_id == org_id)
+    )
     if start:
         q = q.where(Expense.expense_date >= start)
     if end:
@@ -106,6 +135,7 @@ def list_expenses(db: Session, org_id: uuid.UUID, *, start: dt.date | None, end:
     sub = q.subquery()
     total = db.scalar(select(func.count()).select_from(sub)) or 0
     amount = db.scalar(select(func.coalesce(func.sum(sub.c.amount), 0))) or 0
-    rows = list(db.execute(q.order_by(Expense.expense_date.desc(), Expense.created_at.desc())
-                           .limit(limit).offset(offset)).tuples())
+    rows = list(
+        db.execute(q.order_by(Expense.expense_date.desc(), Expense.created_at.desc()).limit(limit).offset(offset)).tuples()
+    )
     return rows, total, q2(amount)

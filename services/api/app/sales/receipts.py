@@ -39,13 +39,19 @@ def receipt_data(db: Session, sale: Sale) -> dict:
     footer = (footer_row.value or {}).get("footer") if footer_row else None
     tz = ZoneInfo(store.timezone or org.timezone)
     snap = sale.tax_snapshot or {}
-    tax_summary: dict[str, dict] = defaultdict(lambda: {"taxable": ZERO, "cgst": ZERO, "sgst": ZERO, "igst": ZERO,
-                                                        "cess": ZERO})
+    tax_summary: dict[str, dict] = defaultdict(
+        lambda: {"taxable": ZERO, "cgst": ZERO, "sgst": ZERO, "igst": ZERO, "cess": ZERO}
+    )
     for it in sale.items:
         if sale.document_type == "tax_invoice":
             row = tax_summary[f"{Decimal(it.tax_rate_pct).normalize()}%"]
-            for k, attr in (("taxable", "taxable_value"), ("cgst", "cgst"), ("sgst", "sgst"), ("igst", "igst"),
-                            ("cess", "cess")):
+            for k, attr in (
+                ("taxable", "taxable_value"),
+                ("cgst", "cgst"),
+                ("sgst", "sgst"),
+                ("igst", "igst"),
+                ("cess", "cess"),
+            ):
                 row[k] += Decimal(getattr(it, attr))
     notes = []
     if sale.document_type == "bill_of_supply" and snap.get("gst_status") == "composition":
@@ -67,16 +73,34 @@ def receipt_data(db: Session, sale: Sale) -> dict:
         "customer_name": sale.customer_name,
         "customer_gstin": sale.customer_gstin,
         "channel": sale.channel,
-        "items": [{"name": it.name, "qty": format(Decimal(it.qty).normalize(), "f"), "unit": it.unit_code,
-                   "rate": str(it.unit_price), "discount": str(it.discount_amount), "amount": str(it.line_total),
-                   "hsn": it.hsn_code, "tax_rate_pct": str(it.tax_rate_pct)} for it in sale.items],
-        "gross_amount": str(sale.gross_amount), "discount_total": str(sale.discount_total),
-        "taxable_value": str(sale.taxable_value), "cgst": str(sale.cgst), "sgst": str(sale.sgst),
-        "igst": str(sale.igst), "cess": str(sale.cess), "tax_total": str(sale.tax_total),
-        "round_off": str(sale.round_off), "grand_total": str(sale.grand_total),
+        "items": [
+            {
+                "name": it.name,
+                "qty": format(Decimal(it.qty).normalize(), "f"),
+                "unit": it.unit_code,
+                "rate": str(it.unit_price),
+                "discount": str(it.discount_amount),
+                "amount": str(it.line_total),
+                "hsn": it.hsn_code,
+                "tax_rate_pct": str(it.tax_rate_pct),
+            }
+            for it in sale.items
+        ],
+        "gross_amount": str(sale.gross_amount),
+        "discount_total": str(sale.discount_total),
+        "taxable_value": str(sale.taxable_value),
+        "cgst": str(sale.cgst),
+        "sgst": str(sale.sgst),
+        "igst": str(sale.igst),
+        "cess": str(sale.cess),
+        "tax_total": str(sale.tax_total),
+        "round_off": str(sale.round_off),
+        "grand_total": str(sale.grand_total),
         "tax_summary": [{"rate": k, **{kk: str(q2(vv)) for kk, vv in v.items()}} for k, v in tax_summary.items()],
-        "payments": [{"method": p.method.upper(), "amount": str(p.amount),
-                      "change": str(p.change_given) if p.change_given else None} for p in sale.payments],
+        "payments": [
+            {"method": p.method.upper(), "amount": str(p.amount), "change": str(p.change_given) if p.change_given else None}
+            for p in sale.payments
+        ],
         "notes": notes,
         "footer": footer or "Thank you! Visit again.",
         "is_demo": sale.is_demo,
@@ -104,7 +128,7 @@ def text_receipt(d: dict, width_mm: int = 58) -> str:
         center(d["trade_name"])
     if d["address"]:
         for i in range(0, len(d["address"]), w):
-            center(d["address"][i:i + w])
+            center(d["address"][i : i + w])
     if d["phone"]:
         center(f"Ph: {d['phone']}")
     if d["gstin"]:
@@ -145,7 +169,7 @@ def text_receipt(d: dict, width_mm: int = 58) -> str:
             lr("Change", _money(p["change"]))
     for n in d["notes"]:
         for i in range(0, len(n), w):
-            out.append(n[i:i + w])
+            out.append(n[i : i + w])
     out.append("")
     center(d["footer"])
     return "\n".join(out) + "\n"
@@ -153,8 +177,15 @@ def text_receipt(d: dict, width_mm: int = 58) -> str:
 
 def pdf_invoice(d: dict) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm,
-                            bottomMargin=15 * mm, title=f"{d['title']} {d['bill_number']}")
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=15 * mm,
+        rightMargin=15 * mm,
+        topMargin=15 * mm,
+        bottomMargin=15 * mm,
+        title=f"{d['title']} {d['bill_number']}",
+    )
     st = getSampleStyleSheet()
     els = [Paragraph(f"<b>{d['business_name']}</b>", st["Title"])]
     meta = [d["address"], f"Phone: {d['phone']}" if d["phone"] else "", f"GSTIN: {d['gstin']}" if d["gstin"] else ""]
@@ -168,23 +199,50 @@ def pdf_invoice(d: dict) -> bytes:
         els.append(Paragraph(f"Customer: {cust}", st["Normal"]))
     rows = [["#", "Item", "HSN", "Qty", "Rate", "Disc.", "Amount"]]
     for i, it in enumerate(d["items"], 1):
-        rows.append([str(i), it["name"], it["hsn"] or "", f"{it['qty']} {it['unit']}", _money(it["rate"]),
-                     _money(it["discount"]), _money(it["amount"])])
+        rows.append(
+            [
+                str(i),
+                it["name"],
+                it["hsn"] or "",
+                f"{it['qty']} {it['unit']}",
+                _money(it["rate"]),
+                _money(it["discount"]),
+                _money(it["amount"]),
+            ]
+        )
     t = Table(rows, colWidths=[8 * mm, 62 * mm, 18 * mm, 22 * mm, 22 * mm, 18 * mm, 26 * mm], repeatRows=1)
-    t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
-                           ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9")),
-                           ("ALIGN", (3, 1), (-1, -1), "RIGHT"), ("FONTSIZE", (0, 0), (-1, -1), 8)]))
+    t.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9")),
+                ("ALIGN", (3, 1), (-1, -1), "RIGHT"),
+                ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ]
+        )
+    )
     els += [Spacer(1, 3 * mm), t, Spacer(1, 3 * mm)]
     tot = [["Gross amount", _money(d["gross_amount"])], ["Discount", _money(d["discount_total"])]]
     if d["document_type"] == "tax_invoice":
-        tot += [["Taxable value", _money(d["taxable_value"])], ["CGST", _money(d["cgst"])],
-                ["SGST", _money(d["sgst"])], ["IGST", _money(d["igst"])]]
+        tot += [
+            ["Taxable value", _money(d["taxable_value"])],
+            ["CGST", _money(d["cgst"])],
+            ["SGST", _money(d["sgst"])],
+            ["IGST", _money(d["igst"])],
+        ]
         if Decimal(d["cess"]):
             tot.append(["Cess", _money(d["cess"])])
     tot += [["Round off", _money(d["round_off"])], ["Total (INR)", _money(d["grand_total"])]]
     tt = Table(tot, colWidths=[40 * mm, 30 * mm], hAlign="RIGHT")
-    tt.setStyle(TableStyle([("ALIGN", (1, 0), (1, -1), "RIGHT"), ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-                            ("LINEABOVE", (0, -1), (-1, -1), 0.5, colors.black)]))
+    tt.setStyle(
+        TableStyle(
+            [
+                ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+                ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+                ("LINEABOVE", (0, -1), (-1, -1), 0.5, colors.black),
+            ]
+        )
+    )
     els.append(tt)
     pay = ", ".join(f"{p['method']} {_money(p['amount'])}" for p in d["payments"])
     els += [Spacer(1, 4 * mm), Paragraph(f"Paid: {pay}", st["Normal"])]

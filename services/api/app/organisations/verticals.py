@@ -2,8 +2,21 @@
 Owners can toggle optional modules later in Settings."""
 
 COMMON_MODULES = [
-    "pos", "products", "inventory", "suppliers", "procurement", "sales", "customers", "expenses", "analytics",
-    "forecasting", "recommendations", "copilot", "reports", "compliance", "documents",
+    "pos",
+    "products",
+    "inventory",
+    "suppliers",
+    "procurement",
+    "sales",
+    "customers",
+    "expenses",
+    "analytics",
+    "forecasting",
+    "recommendations",
+    "copilot",
+    "reports",
+    "compliance",
+    "documents",
 ]
 
 VERTICALS: dict[str, dict] = {

@@ -28,16 +28,25 @@ PRICE_FIELDS = ("selling_price", "mrp", "wholesale_price", "min_selling_price", 
 
 # ---------------------------------------------------------------- categories
 def list_categories(db: Session, org_id: uuid.UUID) -> list[Category]:
-    return list(db.scalars(select(Category).where(Category.org_id == org_id, Category.is_active.is_(True))
-                           .order_by(Category.sort_order, Category.name)))
+    return list(
+        db.scalars(
+            select(Category)
+            .where(Category.org_id == org_id, Category.is_active.is_(True))
+            .order_by(Category.sort_order, Category.name)
+        )
+    )
 
 
 def create_category(db: Session, org_id: uuid.UUID, data: s.CategoryIn) -> Category:
     if data.parent_id:
         get_category(db, org_id, data.parent_id)
-    exists = db.scalar(select(Category.id).where(Category.org_id == org_id, Category.name == data.name,
-                                                 Category.parent_id == data.parent_id if data.parent_id else
-                                                 Category.parent_id.is_(None)))
+    exists = db.scalar(
+        select(Category.id).where(
+            Category.org_id == org_id,
+            Category.name == data.name,
+            Category.parent_id == data.parent_id if data.parent_id else Category.parent_id.is_(None),
+        )
+    )
     if exists:
         raise Conflict("Category already exists")
     c = Category(org_id=org_id, **data.model_dump())
@@ -78,8 +87,7 @@ def generate_internal_barcode(db: Session, org_id: uuid.UUID) -> str:
     for _ in range(20):
         d12 = "29" + "".join(str(secrets.randbelow(10)) for _ in range(10))
         code = d12 + _ean13_check(d12)
-        if not db.scalar(select(ProductBarcode.id).where(ProductBarcode.org_id == org_id,
-                                                         ProductBarcode.barcode == code)):
+        if not db.scalar(select(ProductBarcode.id).where(ProductBarcode.org_id == org_id, ProductBarcode.barcode == code)):
             return code
     raise Conflict("Could not generate a unique barcode, try again")
 
@@ -102,17 +110,27 @@ def _check_unit(db: Session, code: str) -> None:
         raise ValidationFailed(f"Unknown unit '{code}'")
 
 
-def _add_barcode(db: Session, org_id: uuid.UUID, product: Product, code: str, *, unit_code: str | None = None,
-                 source: str = "manual", primary: bool = True) -> None:
+def _add_barcode(
+    db: Session,
+    org_id: uuid.UUID,
+    product: Product,
+    code: str,
+    *,
+    unit_code: str | None = None,
+    source: str = "manual",
+    primary: bool = True,
+) -> None:
     if db.scalar(select(ProductBarcode.id).where(ProductBarcode.org_id == org_id, ProductBarcode.barcode == code)):
         raise Conflict(f"Barcode {code} is already assigned to another product", code="barcode_taken")
-    product.barcodes.append(ProductBarcode(org_id=org_id, barcode=code, unit_code=unit_code, source=source,
-                                           is_primary=primary))
+    product.barcodes.append(
+        ProductBarcode(org_id=org_id, barcode=code, unit_code=unit_code, source=source, is_primary=primary)
+    )
 
 
 # ---------------------------------------------------------------- products
-def create_product(db: Session, ctx: AuthContext, data: s.ProductIn, *, parent: Product | None = None,
-                   is_demo: bool = False) -> Product:
+def create_product(
+    db: Session, ctx: AuthContext, data: s.ProductIn, *, parent: Product | None = None, is_demo: bool = False
+) -> Product:
     org_id = ctx.require_org()
     _check_unit(db, data.unit_code)
     if data.category_id:
@@ -126,8 +144,13 @@ def create_product(db: Session, ctx: AuthContext, data: s.ProductIn, *, parent: 
     if data.product_type in ("menu_item", "variant_parent"):
         track = False
     p = Product(
-        org_id=org_id, sku=sku, product_type=data.product_type, parent_id=parent.id if parent else None,
-        variant_attributes=data.variant_attributes, track_inventory=track, is_demo=is_demo,
+        org_id=org_id,
+        sku=sku,
+        product_type=data.product_type,
+        parent_id=parent.id if parent else None,
+        variant_attributes=data.variant_attributes,
+        track_inventory=track,
+        is_demo=is_demo,
         **data.model_dump(include=set(s.ProductBase.model_fields)),
     )
     db.add(p)
@@ -142,8 +165,18 @@ def create_product(db: Session, ctx: AuthContext, data: s.ProductIn, *, parent: 
     for f in PRICE_FIELDS:
         v = getattr(p, f)
         if v is not None:
-            db.add(PriceHistory(org_id=org_id, product_id=p.id, price_type=f, old_value=None, new_value=v,
-                                reason="initial", source="manual", changed_by=ctx.user_id))
+            db.add(
+                PriceHistory(
+                    org_id=org_id,
+                    product_id=p.id,
+                    price_type=f,
+                    old_value=None,
+                    new_value=v,
+                    reason="initial",
+                    source="manual",
+                    changed_by=ctx.user_id,
+                )
+            )
     db.flush()
     return p
 
@@ -172,8 +205,18 @@ def update_product(db: Session, ctx: AuthContext, pid: uuid.UUID, data: s.Produc
     if p.mrp is not None and p.selling_price > p.mrp:
         raise ValidationFailed("Selling price cannot exceed MRP")
     for f, new in price_changes.items():
-        db.add(PriceHistory(org_id=org_id, product_id=p.id, price_type=f, old_value=old_prices[f], new_value=new,
-                            reason=data.price_change_reason, source="manual", changed_by=ctx.user_id))
+        db.add(
+            PriceHistory(
+                org_id=org_id,
+                product_id=p.id,
+                price_type=f,
+                old_value=old_prices[f],
+                new_value=new,
+                reason=data.price_change_reason,
+                source="manual",
+                changed_by=ctx.user_id,
+            )
+        )
     if data.conversions is not None:
         p.conversions.clear()
         db.flush()
@@ -182,30 +225,57 @@ def update_product(db: Session, ctx: AuthContext, pid: uuid.UUID, data: s.Produc
             p.conversions.append(ProductUnitConversion(org_id=org_id, unit_code=c.unit_code, factor=c.factor))
     db.flush()
     if price_changes:
-        audit.record(db, "product.price_changed", ctx=ctx, entity_type="product", entity_id=p.id,
-                     data={k: str(v) for k, v in price_changes.items()})
+        audit.record(
+            db,
+            "product.price_changed",
+            ctx=ctx,
+            entity_type="product",
+            entity_id=p.id,
+            data={k: str(v) for k, v in price_changes.items()},
+        )
     return p
 
 
-def record_price_change(db: Session, ctx: AuthContext, p: Product, field: str, new: Decimal, *, reason: str | None,
-                        source: str) -> None:
+def record_price_change(
+    db: Session, ctx: AuthContext, p: Product, field: str, new: Decimal, *, reason: str | None, source: str
+) -> None:
     old = getattr(p, field)
     if old == new:
         return
-    db.add(PriceHistory(org_id=p.org_id, product_id=p.id, price_type=field, old_value=old, new_value=new,
-                        reason=reason, source=source, changed_by=ctx.user_id))
+    db.add(
+        PriceHistory(
+            org_id=p.org_id,
+            product_id=p.id,
+            price_type=field,
+            old_value=old,
+            new_value=new,
+            reason=reason,
+            source=source,
+            changed_by=ctx.user_id,
+        )
+    )
     setattr(p, field, new)
 
 
-def list_products(db: Session, org_id: uuid.UUID, page: PageParams, *, category_id: uuid.UUID | None = None,
-                  product_type: str | None = None, status: str | None = "active", store_id: uuid.UUID | None = None,
-                  parent_id: uuid.UUID | None = None, sellable_only: bool = False) -> tuple[list[Product], int]:
+def list_products(
+    db: Session,
+    org_id: uuid.UUID,
+    page: PageParams,
+    *,
+    category_id: uuid.UUID | None = None,
+    product_type: str | None = None,
+    status: str | None = "active",
+    store_id: uuid.UUID | None = None,
+    parent_id: uuid.UUID | None = None,
+    sellable_only: bool = False,
+) -> tuple[list[Product], int]:
     q = select(Product).where(Product.org_id == org_id)
     if page.q:
         like = f"%{page.q.strip()}%"
         bc = select(ProductBarcode.product_id).where(ProductBarcode.org_id == org_id, ProductBarcode.barcode == page.q)
-        q = q.where(or_(Product.name.ilike(like), Product.sku.ilike(like), Product.local_name.ilike(like),
-                        Product.id.in_(bc)))
+        q = q.where(
+            or_(Product.name.ilike(like), Product.sku.ilike(like), Product.local_name.ilike(like), Product.id.in_(bc))
+        )
     if category_id:
         q = q.where(Product.category_id == category_id)
     if product_type:
@@ -225,8 +295,9 @@ def list_products(db: Session, org_id: uuid.UUID, page: PageParams, *, category_
 def attach_stock(db: Session, products: list[Product], store_id: uuid.UUID | None) -> list[s.ProductOut]:
     levels: dict[uuid.UUID, StockLevel] = {}
     if store_id and products:
-        for lvl in db.scalars(select(StockLevel).where(StockLevel.store_id == store_id,
-                                                       StockLevel.product_id.in_([p.id for p in products]))):
+        for lvl in db.scalars(
+            select(StockLevel).where(StockLevel.store_id == store_id, StockLevel.product_id.in_([p.id for p in products]))
+        ):
             levels[lvl.product_id] = lvl
     out = []
     for p in products:
@@ -257,8 +328,15 @@ def add_barcode(db: Session, ctx: AuthContext, pid: uuid.UUID, data: s.BarcodeIn
     if data.unit_code:
         _check_unit(db, data.unit_code)
     if data.generate or not data.barcode:
-        _add_barcode(db, org_id, p, generate_internal_barcode(db, org_id), unit_code=data.unit_code,
-                     source="generated", primary=not p.barcodes)
+        _add_barcode(
+            db,
+            org_id,
+            p,
+            generate_internal_barcode(db, org_id),
+            unit_code=data.unit_code,
+            source="generated",
+            primary=not p.barcodes,
+        )
     else:
         _add_barcode(db, org_id, p, data.barcode, unit_code=data.unit_code, primary=not p.barcodes)
     db.flush()
@@ -270,8 +348,11 @@ def generate_variants(db: Session, ctx: AuthContext, pid: uuid.UUID, data: s.Var
     org_id = ctx.require_org()
     parent = get_product(db, org_id, pid)
     if parent.product_type == "standard":
-        has_stock = db.scalar(select(func.count()).select_from(StockLevel).where(StockLevel.product_id == parent.id,
-                                                                                 StockLevel.qty_on_hand != 0))
+        has_stock = db.scalar(
+            select(func.count())
+            .select_from(StockLevel)
+            .where(StockLevel.product_id == parent.id, StockLevel.qty_on_hand != 0)
+        )
         if has_stock:
             raise ValidationFailed("This product already has stock; create variants on a new parent product")
         parent.product_type = "variant_parent"
@@ -279,8 +360,10 @@ def generate_variants(db: Session, ctx: AuthContext, pid: uuid.UUID, data: s.Var
     elif parent.product_type != "variant_parent":
         raise ValidationFailed("Variants can only be generated for retail products")
     keys = list(data.attributes)
-    existing = {tuple(sorted(c.variant_attributes.items())) for c in
-                db.scalars(select(Product).where(Product.parent_id == parent.id))}
+    existing = {
+        tuple(sorted(c.variant_attributes.items()))
+        for c in db.scalars(select(Product).where(Product.parent_id == parent.id))
+    }
     created = []
     for combo in itertools.product(*(data.attributes[k] for k in keys)):
         attrs = dict(zip(keys, combo, strict=True))
@@ -288,17 +371,29 @@ def generate_variants(db: Session, ctx: AuthContext, pid: uuid.UUID, data: s.Var
             continue
         suffix = "-".join(_slug(v, 4) for v in combo)
         child_in = s.ProductIn(
-            **{**s.ProductBase.model_validate(parent).model_dump(), "name": f"{parent.name} ({' / '.join(combo)})",
-               "selling_price": data.selling_price if data.selling_price is not None else parent.selling_price},
-            sku=_unique_sku(db, org_id, f"{parent.sku}-{suffix}"), product_type="standard", track_inventory=True,
-            variant_attributes=attrs, generate_barcode=data.generate_barcodes,
+            **{
+                **s.ProductBase.model_validate(parent).model_dump(),
+                "name": f"{parent.name} ({' / '.join(combo)})",
+                "selling_price": data.selling_price if data.selling_price is not None else parent.selling_price,
+            },
+            sku=_unique_sku(db, org_id, f"{parent.sku}-{suffix}"),
+            product_type="standard",
+            track_inventory=True,
+            variant_attributes=attrs,
+            generate_barcode=data.generate_barcodes,
         )
         created.append(create_product(db, ctx, child_in, parent=parent, is_demo=parent.is_demo))
-    audit.record(db, "product.variants_generated", ctx=ctx, entity_type="product", entity_id=parent.id,
-                 data={"count": len(created)})
+    audit.record(
+        db, "product.variants_generated", ctx=ctx, entity_type="product", entity_id=parent.id, data={"count": len(created)}
+    )
     return created
 
 
 def price_history(db: Session, org_id: uuid.UUID, pid: uuid.UUID) -> list[PriceHistory]:
-    return list(db.scalars(select(PriceHistory).where(PriceHistory.org_id == org_id, PriceHistory.product_id == pid)
-                           .order_by(PriceHistory.changed_at.desc())))
+    return list(
+        db.scalars(
+            select(PriceHistory)
+            .where(PriceHistory.org_id == org_id, PriceHistory.product_id == pid)
+            .order_by(PriceHistory.changed_at.desc())
+        )
+    )

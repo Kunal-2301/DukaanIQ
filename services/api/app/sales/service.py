@@ -137,8 +137,19 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
         rate = tax.resolve_rate(db, org_id, p.tax_rate_code, sold_at.date()) if tctx.collects_gst else None
         if tctx.collects_gst and p.tax_rate_code and rate is None:
             raise ValidationFailed(f"No GST rate '{p.tax_rate_code}' is effective on {sold_at.date()} for {p.name}")
-        lines.append(_Line(li, p, unit, price, gross, q2(li.discount_amount), p.tax_rate_code,
-                           Decimal(rate.rate_pct) if rate else ZERO, Decimal(rate.cess_pct) if rate else ZERO))
+        lines.append(
+            _Line(
+                li,
+                p,
+                unit,
+                price,
+                gross,
+                q2(li.discount_amount),
+                p.tax_rate_code,
+                Decimal(rate.rate_pct) if rate else ZERO,
+                Decimal(rate.cess_pct) if rate else ZERO,
+            )
+        )
 
     gross_total = sum((ln.gross for ln in lines), ZERO)
     bill_disc = _allocate(q2(data.bill_discount_amount), [ln.gross - ln.discount for ln in lines])
@@ -151,30 +162,66 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
     if gross_total and limit is not None and discount_total / gross_total * 100 > limit:
         needs_override = True
     if needs_override and not ctx.has("sales.discount.override"):
-        raise Forbidden("This discount/price needs manager approval", code="discount_override_required",
-                        details={"missing": ["sales.discount.override"]})
+        raise Forbidden(
+            "This discount/price needs manager approval",
+            code="discount_override_required",
+            details={"missing": ["sales.discount.override"]},
+        )
 
     # ---- tax & totals
     sale = Sale(
-        org_id=org_id, store_id=store.id, client_txn_id=data.client_txn_id, document_type=tctx.document_type,
-        channel=data.channel, cashier_id=ctx.user_id, register_session_id=data.register_session_id,
-        device_id=data.device_id, sold_at=sold_at, origin=data.origin, notes=data.notes,
-        customer_gstin=data.customer_gstin, restaurant_order_id=data.restaurant_order_id, is_demo=org.is_demo,
-        tax_snapshot={**tax.snapshot(cfg), "intra_state": tctx.intra_state,
-                      "place_of_supply_state": data.place_of_supply_state},
+        org_id=org_id,
+        store_id=store.id,
+        client_txn_id=data.client_txn_id,
+        document_type=tctx.document_type,
+        channel=data.channel,
+        cashier_id=ctx.user_id,
+        register_session_id=data.register_session_id,
+        device_id=data.device_id,
+        sold_at=sold_at,
+        origin=data.origin,
+        notes=data.notes,
+        customer_gstin=data.customer_gstin,
+        restaurant_order_id=data.restaurant_order_id,
+        is_demo=org.is_demo,
+        tax_snapshot={
+            **tax.snapshot(cfg),
+            "intra_state": tctx.intra_state,
+            "place_of_supply_state": data.place_of_supply_state,
+        },
         bill_number="",
     )
     totals = defaultdict(lambda: ZERO)
     for i, ln in enumerate(lines, start=1):
-        lt = tax.compute_line(tctx, amount=ln.gross - ln.discount, rate_pct=ln.rate_pct, cess_pct=ln.cess_pct,
-                              price_includes_tax=ln.product.price_includes_tax)
-        item = SaleItem(org_id=org_id, line_no=i, product_id=ln.product.id, name=ln.product.name,
-                        sku=ln.product.sku, hsn_code=ln.product.hsn_code, unit_code=ln.unit_code,
-                        qty=q4(ln.inp.qty), unit_price=q2(ln.unit_price),
-                        price_includes_tax=ln.product.price_includes_tax, discount_amount=ln.discount,
-                        promotion_id=ln.inp.promotion_id, taxable_value=lt.taxable_value,
-                        tax_rate_code=ln.rate_code if tctx.collects_gst else None, tax_rate_pct=lt.rate_pct,
-                        cgst=lt.cgst, sgst=lt.sgst, igst=lt.igst, cess=lt.cess, line_total=lt.line_total)
+        lt = tax.compute_line(
+            tctx,
+            amount=ln.gross - ln.discount,
+            rate_pct=ln.rate_pct,
+            cess_pct=ln.cess_pct,
+            price_includes_tax=ln.product.price_includes_tax,
+        )
+        item = SaleItem(
+            org_id=org_id,
+            line_no=i,
+            product_id=ln.product.id,
+            name=ln.product.name,
+            sku=ln.product.sku,
+            hsn_code=ln.product.hsn_code,
+            unit_code=ln.unit_code,
+            qty=q4(ln.inp.qty),
+            unit_price=q2(ln.unit_price),
+            price_includes_tax=ln.product.price_includes_tax,
+            discount_amount=ln.discount,
+            promotion_id=ln.inp.promotion_id,
+            taxable_value=lt.taxable_value,
+            tax_rate_code=ln.rate_code if tctx.collects_gst else None,
+            tax_rate_pct=lt.rate_pct,
+            cgst=lt.cgst,
+            sgst=lt.sgst,
+            igst=lt.igst,
+            cess=lt.cess,
+            line_total=lt.line_total,
+        )
         sale.items.append(item)
         for k in ("taxable_value", "cgst", "sgst", "igst", "cess", "line_total"):
             totals[k] += getattr(lt, k)
@@ -205,8 +252,11 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
         raise ValidationFailed("Add a payment to complete the bill", code="payment_required")
     paid = sum((Decimal(p.amount) for p in payments), ZERO)
     if q2(paid) != sale.grand_total:
-        raise ValidationFailed(f"Payments ₹{q2(paid)} must equal the bill total ₹{sale.grand_total}",
-                               code="payment_mismatch", details={"grand_total": str(sale.grand_total)})
+        raise ValidationFailed(
+            f"Payments ₹{q2(paid)} must equal the bill total ₹{sale.grand_total}",
+            code="payment_mismatch",
+            details={"grand_total": str(sale.grand_total)},
+        )
     for pay in payments:
         if pay.method == "credit" and not cust:
             raise ValidationFailed("Credit (udhaar) sales need a customer phone number")
@@ -217,9 +267,19 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
             if pay.tendered_amount < pay.amount:
                 raise ValidationFailed("Cash tendered is less than the amount due")
             change = q2(Decimal(pay.tendered_amount) - Decimal(pay.amount))
-        sale.payments.append(Payment(org_id=org_id, store_id=store.id, method=pay.method, amount=q2(pay.amount),
-                                     tendered_amount=pay.tendered_amount, change_given=change,
-                                     reference=pay.reference, verification_status="recorded", received_at=sold_at))
+        sale.payments.append(
+            Payment(
+                org_id=org_id,
+                store_id=store.id,
+                method=pay.method,
+                amount=q2(pay.amount),
+                tendered_amount=pay.tendered_amount,
+                change_given=change,
+                reference=pay.reference,
+                verification_status="recorded",
+                received_at=sold_at,
+            )
+        )
 
     if data.register_session_id:
         rs = db.get(RegisterSession, data.register_session_id)
@@ -254,14 +314,26 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
     for _, prod, qty, item, mtype in sorted(consumption, key=lambda c: c[0]):
         if qty <= 0:
             continue
-        mvs = inventory.consume(db, org_id=org_id, store_id=store.id, product=prod, qty=qty, movement_type=mtype,
-                                reference_type="sale", reference_id=sale.id, user_id=ctx.user_id, occurred_at=sold_at)
+        mvs = inventory.consume(
+            db,
+            org_id=org_id,
+            store_id=store.id,
+            product=prod,
+            qty=qty,
+            movement_type=mtype,
+            reference_type="sale",
+            reference_id=sale.id,
+            user_id=ctx.user_id,
+            occurred_at=sold_at,
+        )
         cost_by_item[item.id] += sum((-m.value for m in mvs), ZERO)
-        lvl = db.scalar(select(StockLevel.qty_on_hand).where(StockLevel.store_id == store.id,
-                                                             StockLevel.product_id == prod.id))
+        lvl = db.scalar(
+            select(StockLevel.qty_on_hand).where(StockLevel.store_id == store.id, StockLevel.product_id == prod.id)
+        )
         if lvl is not None and lvl < 0:
-            warnings.append(f"Stock of {prod.name} is now negative ({q4(lvl)} {prod.unit_code}); record purchases "
-                            "or opening stock")
+            warnings.append(
+                f"Stock of {prod.name} is now negative ({q4(lvl)} {prod.unit_code}); record purchases or opening stock"
+            )
     cogs = ZERO
     for item in sale.items:
         if item.id in cost_by_item:
@@ -277,8 +349,15 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
         if credit:
             customers.add_credit(db, org_id, cust, credit, sale_id=sale.id, user_id=ctx.user_id, note="Credit sale")
     if sale.discount_total and needs_override:
-        audit.record(db, "sales.discount_override", ctx=ctx, store_id=store.id, entity_type="sale", entity_id=sale.id,
-                     data={"discount": str(sale.discount_total), "gross": str(sale.gross_amount)})
+        audit.record(
+            db,
+            "sales.discount_override",
+            ctx=ctx,
+            store_id=store.id,
+            entity_type="sale",
+            entity_id=sale.id,
+            data={"discount": str(sale.discount_total), "gross": str(sale.gross_amount)},
+        )
     db.flush()
     return sale, False, warnings
 
@@ -299,14 +378,27 @@ def void_sale(db: Session, ctx: AuthContext, store: Store, sale_id: uuid.UUID, r
         raise ValidationFailed(f"Only completed bills can be voided (status: {sale.status})")
     if ctx.role_code != "owner" and utcnow() - sale.sold_at > dt.timedelta(hours=24):
         raise Forbidden("Bills older than 24 hours can only be voided by the owner; use a return instead")
-    for mv in db.scalars(select(StockMovement).where(StockMovement.reference_type == "sale",
-                                                     StockMovement.reference_id == sale.id)
-                         .order_by(StockMovement.product_id)):
+    for mv in db.scalars(
+        select(StockMovement)
+        .where(StockMovement.reference_type == "sale", StockMovement.reference_id == sale.id)
+        .order_by(StockMovement.product_id)
+    ):
         prod = db.get(Product, mv.product_id)
         assert prod is not None
-        inventory.post_movement(db, org_id=sale.org_id, store_id=store.id, product=prod, qty=-Decimal(mv.qty),
-                                movement_type="sale_void", unit_cost=Decimal(mv.unit_cost), batch_id=mv.batch_id,
-                                reference_type="sale_void", reference_id=sale.id, user_id=ctx.user_id, reason=reason)
+        inventory.post_movement(
+            db,
+            org_id=sale.org_id,
+            store_id=store.id,
+            product=prod,
+            qty=-Decimal(mv.qty),
+            movement_type="sale_void",
+            unit_cost=Decimal(mv.unit_cost),
+            batch_id=mv.batch_id,
+            reference_type="sale_void",
+            reference_id=sale.id,
+            user_id=ctx.user_id,
+            reason=reason,
+        )
         if mv.batch_id:
             from app.inventory.models import InventoryBatch
 
@@ -318,19 +410,26 @@ def void_sale(db: Session, ctx: AuthContext, store: Store, sale_id: uuid.UUID, r
         customers.reverse_points(db, sale.org_id, cust, sale.id)
         credit = sum((Decimal(p.amount) for p in sale.payments if p.method == "credit"), ZERO)
         if credit:
-            customers.add_credit(db, sale.org_id, cust, -credit, sale_id=sale.id, user_id=ctx.user_id,
-                                 note="Bill voided")
+            customers.add_credit(db, sale.org_id, cust, -credit, sale_id=sale.id, user_id=ctx.user_id, note="Bill voided")
         cust.visit_count = max(0, cust.visit_count - 1)
         cust.total_spent = q2(Decimal(cust.total_spent) - Decimal(sale.grand_total))
     sale.status, sale.voided_at, sale.voided_by, sale.void_reason = "voided", utcnow(), ctx.user_id, reason
-    audit.record(db, "sales.voided", ctx=ctx, store_id=store.id, entity_type="sale", entity_id=sale.id,
-                 data={"bill_number": sale.bill_number, "amount": str(sale.grand_total), "reason": reason})
+    audit.record(
+        db,
+        "sales.voided",
+        ctx=ctx,
+        store_id=store.id,
+        entity_type="sale",
+        entity_id=sale.id,
+        data={"bill_number": sale.bill_number, "amount": str(sale.grand_total), "reason": reason},
+    )
     return sale
 
 
 def process_return(db: Session, ctx: AuthContext, store: Store, sale_id: uuid.UUID, data: s.ReturnIn) -> SaleReturn:
-    prior = db.scalar(select(SaleReturn).where(SaleReturn.org_id == store.org_id,
-                                               SaleReturn.client_txn_id == data.client_txn_id))
+    prior = db.scalar(
+        select(SaleReturn).where(SaleReturn.org_id == store.org_id, SaleReturn.client_txn_id == data.client_txn_id)
+    )
     if prior:
         return prior
     sale = db.scalar(select(Sale).where(Sale.id == sale_id, Sale.store_id == store.id).with_for_update())
@@ -340,9 +439,16 @@ def process_return(db: Session, ctx: AuthContext, store: Store, sale_id: uuid.UU
         raise ValidationFailed(f"Bill cannot be returned (status: {sale.status})")
     items = {i.id: i for i in sale.items}
     prefix = "CN" if sale.document_type == "tax_invoice" else "R"
-    ret = SaleReturn(org_id=sale.org_id, store_id=store.id, sale_id=sale.id, client_txn_id=data.client_txn_id,
-                     reason=data.reason, restock=data.restock, created_by=ctx.user_id,
-                     return_number=next_document_number(db, sale.org_id, store, "sale_return", prefix))
+    ret = SaleReturn(
+        org_id=sale.org_id,
+        store_id=store.id,
+        sale_id=sale.id,
+        client_txn_id=data.client_txn_id,
+        reason=data.reason,
+        restock=data.restock,
+        created_by=ctx.user_id,
+        return_number=next_document_number(db, sale.org_id, store, "sale_return", prefix),
+    )
     db.add(ret)
     db.flush()
     taxable = tax_total = refund = cost_rev = ZERO
@@ -362,41 +468,85 @@ def process_return(db: Session, ctx: AuthContext, store: Store, sale_id: uuid.UU
         restocked = bool(data.restock and prod.product_type == "standard" and prod.track_inventory)
         unit_cost = Decimal(it.unit_cost)
         if restocked:
-            inventory.receive(db, org_id=sale.org_id, store_id=store.id, product=prod,
-                              qty=to_stock_qty(db, prod, Decimal(ln.qty), it.unit_code), unit_cost=unit_cost /
-                              to_stock_qty(db, prod, Decimal(1), it.unit_code), movement_type="sale_return",
-                              reference_type="sale_return", reference_id=ret.id, user_id=ctx.user_id,
-                              reason=data.reason)
+            inventory.receive(
+                db,
+                org_id=sale.org_id,
+                store_id=store.id,
+                product=prod,
+                qty=to_stock_qty(db, prod, Decimal(ln.qty), it.unit_code),
+                unit_cost=unit_cost / to_stock_qty(db, prod, Decimal(1), it.unit_code),
+                movement_type="sale_return",
+                reference_type="sale_return",
+                reference_id=ret.id,
+                user_id=ctx.user_id,
+                reason=data.reason,
+            )
             cost_rev += q2(unit_cost * Decimal(ln.qty))
         it.returned_qty = q4(Decimal(it.returned_qty) + Decimal(ln.qty))
-        ret.items.append(SaleReturnItem(org_id=sale.org_id, sale_item_id=it.id, product_id=it.product_id,
-                                        qty=q4(ln.qty), taxable_value=r_taxable, tax_amount=r_tax,
-                                        refund_amount=r_amount, unit_cost=q6(unit_cost), restocked=restocked))
+        ret.items.append(
+            SaleReturnItem(
+                org_id=sale.org_id,
+                sale_item_id=it.id,
+                product_id=it.product_id,
+                qty=q4(ln.qty),
+                taxable_value=r_taxable,
+                tax_amount=r_tax,
+                refund_amount=r_amount,
+                unit_cost=q6(unit_cost),
+                restocked=restocked,
+            )
+        )
         taxable += r_taxable
         tax_total += r_tax
         refund += r_amount
     ret.taxable_value, ret.tax_total, ret.refund_total, ret.cost_reversal = taxable, tax_total, q2(refund), cost_rev
     refunds = data.refunds or [s.RefundIn(method="cash", amount=ret.refund_total)]
     if q2(sum((Decimal(r.amount) for r in refunds), ZERO)) != ret.refund_total:
-        raise ValidationFailed(f"Refunds must total ₹{ret.refund_total}", code="refund_mismatch",
-                               details={"refund_total": str(ret.refund_total)})
+        raise ValidationFailed(
+            f"Refunds must total ₹{ret.refund_total}",
+            code="refund_mismatch",
+            details={"refund_total": str(ret.refund_total)},
+        )
     for r in refunds:
         if r.method == "credit":
             if not sale.customer_id:
                 raise ValidationFailed("Credit refunds need a customer on the bill")
             cust = customers.get_customer(db, sale.org_id, sale.customer_id)
-            customers.add_credit(db, sale.org_id, cust, -Decimal(r.amount), sale_id=sale.id, user_id=ctx.user_id,
-                                 note=f"Return {ret.return_number}")
+            customers.add_credit(
+                db,
+                sale.org_id,
+                cust,
+                -Decimal(r.amount),
+                sale_id=sale.id,
+                user_id=ctx.user_id,
+                note=f"Return {ret.return_number}",
+            )
         ret.refunds.append(Refund(org_id=sale.org_id, method=r.method, amount=q2(r.amount), reference=r.reference))
     fully = all(Decimal(i.returned_qty) >= Decimal(i.qty) for i in sale.items)
     sale.status = "returned" if fully else "partially_returned"
-    audit.record(db, "sales.returned", ctx=ctx, store_id=store.id, entity_type="sale_return", entity_id=ret.id,
-                 data={"bill_number": sale.bill_number, "refund": str(ret.refund_total)})
+    audit.record(
+        db,
+        "sales.returned",
+        ctx=ctx,
+        store_id=store.id,
+        entity_type="sale_return",
+        entity_id=ret.id,
+        data={"bill_number": sale.bill_number, "refund": str(ret.refund_total)},
+    )
     return ret
 
 
-def list_sales(db: Session, store: Store, *, start: dt.datetime | None, end: dt.datetime | None,
-               status: str | None, q: str | None, limit: int, offset: int) -> tuple[list[Sale], int]:
+def list_sales(
+    db: Session,
+    store: Store,
+    *,
+    start: dt.datetime | None,
+    end: dt.datetime | None,
+    status: str | None,
+    q: str | None,
+    limit: int,
+    offset: int,
+) -> tuple[list[Sale], int]:
     stmt = select(Sale).where(Sale.store_id == store.id)
     if start:
         stmt = stmt.where(Sale.sold_at >= start)
@@ -422,22 +572,28 @@ def create_register(db: Session, store: Store, name: str) -> CashRegister:
 
 def list_registers(db: Session, store: Store) -> list[s.RegisterOut]:
     regs = db.scalars(select(CashRegister).where(CashRegister.store_id == store.id, CashRegister.is_active)).all()
-    open_s = {rs.register_id: rs.id for rs in db.scalars(select(RegisterSession).where(
-        RegisterSession.store_id == store.id, RegisterSession.status == "open"))}
+    open_s = {
+        rs.register_id: rs.id
+        for rs in db.scalars(
+            select(RegisterSession).where(RegisterSession.store_id == store.id, RegisterSession.status == "open")
+        )
+    }
     return [s.RegisterOut(id=r.id, name=r.name, is_active=r.is_active, open_session_id=open_s.get(r.id)) for r in regs]
 
 
-def open_session(db: Session, ctx: AuthContext, store: Store, register_id: uuid.UUID, opening_float: Decimal
-                 ) -> RegisterSession:
-    reg = db.scalar(select(CashRegister).where(CashRegister.id == register_id, CashRegister.store_id == store.id)
-                    .with_for_update())
+def open_session(
+    db: Session, ctx: AuthContext, store: Store, register_id: uuid.UUID, opening_float: Decimal
+) -> RegisterSession:
+    reg = db.scalar(
+        select(CashRegister).where(CashRegister.id == register_id, CashRegister.store_id == store.id).with_for_update()
+    )
     if not reg:
         raise NotFound("Register not found")
-    if db.scalar(select(RegisterSession.id).where(RegisterSession.register_id == reg.id,
-                                                  RegisterSession.status == "open")):
+    if db.scalar(select(RegisterSession.id).where(RegisterSession.register_id == reg.id, RegisterSession.status == "open")):
         raise Conflict("This register already has an open session")
-    rs = RegisterSession(org_id=store.org_id, store_id=store.id, register_id=reg.id, opened_by=ctx.user_id,
-                         opening_float=q2(opening_float))
+    rs = RegisterSession(
+        org_id=store.org_id, store_id=store.id, register_id=reg.id, opened_by=ctx.user_id, opening_float=q2(opening_float)
+    )
     db.add(rs)
     db.flush()
     audit.record(db, "register.opened", ctx=ctx, store_id=store.id, entity_type="register_session", entity_id=rs.id)
@@ -453,25 +609,46 @@ def session_totals(db: Session, rs: RegisterSession, until: dt.datetime | None =
         .group_by(Payment.method)
     ).all()
     by_method = {m: {"count": c, "amount": str(q2(a or 0))} for m, c, a in rows}
-    cash_refunds = db.scalar(
-        select(func.coalesce(func.sum(Refund.amount), 0)).join(SaleReturn, SaleReturn.id == Refund.return_id)
-        .where(SaleReturn.store_id == rs.store_id, Refund.method == "cash",
-               SaleReturn.returned_at >= rs.opened_at, SaleReturn.returned_at <= until)) or ZERO
-    moves = db.execute(select(CashMovement.direction, func.coalesce(func.sum(CashMovement.amount), 0))
-                       .where(CashMovement.register_session_id == rs.id).group_by(CashMovement.direction)).all()
+    cash_refunds = (
+        db.scalar(
+            select(func.coalesce(func.sum(Refund.amount), 0))
+            .join(SaleReturn, SaleReturn.id == Refund.return_id)
+            .where(
+                SaleReturn.store_id == rs.store_id,
+                Refund.method == "cash",
+                SaleReturn.returned_at >= rs.opened_at,
+                SaleReturn.returned_at <= until,
+            )
+        )
+        or ZERO
+    )
+    moves = db.execute(
+        select(CashMovement.direction, func.coalesce(func.sum(CashMovement.amount), 0))
+        .where(CashMovement.register_session_id == rs.id)
+        .group_by(CashMovement.direction)
+    ).all()
     mv = {d: Decimal(a) for d, a in moves}
-    voided = db.scalar(select(func.count()).select_from(Sale).where(Sale.register_session_id == rs.id,
-                                                                    Sale.status == "voided")) or 0
-    bills = db.scalar(select(func.count()).select_from(Sale).where(Sale.register_session_id == rs.id,
-                                                                   Sale.status != "voided")) or 0
+    voided = (
+        db.scalar(select(func.count()).select_from(Sale).where(Sale.register_session_id == rs.id, Sale.status == "voided"))
+        or 0
+    )
+    bills = (
+        db.scalar(select(func.count()).select_from(Sale).where(Sale.register_session_id == rs.id, Sale.status != "voided"))
+        or 0
+    )
     cash_sales = Decimal(by_method.get("cash", {}).get("amount", "0"))
-    expected = q2(Decimal(rs.opening_float) + cash_sales - Decimal(cash_refunds) + mv.get("in", ZERO)
-                  - mv.get("out", ZERO))
-    return {"by_method": by_method, "bills": bills, "voided_bills": voided, "cash_refunds": str(q2(cash_refunds)),
-            "cash_in": str(q2(mv.get("in", ZERO))), "cash_out": str(q2(mv.get("out", ZERO))),
-            "expected_cash": str(expected),
-            "basis": "Expected cash = opening float + cash sales - cash refunds + pay-ins - pay-outs. UPI/card "
-                     "amounts are as recorded by the cashier, not verified with the bank."}
+    expected = q2(Decimal(rs.opening_float) + cash_sales - Decimal(cash_refunds) + mv.get("in", ZERO) - mv.get("out", ZERO))
+    return {
+        "by_method": by_method,
+        "bills": bills,
+        "voided_bills": voided,
+        "cash_refunds": str(q2(cash_refunds)),
+        "cash_in": str(q2(mv.get("in", ZERO))),
+        "cash_out": str(q2(mv.get("out", ZERO))),
+        "expected_cash": str(expected),
+        "basis": "Expected cash = opening float + cash sales - cash refunds + pay-ins - pay-outs. UPI/card "
+        "amounts are as recorded by the cashier, not verified with the bank.",
+    }
 
 
 def _get_session(db: Session, store: Store, sid: uuid.UUID, lock: bool = False) -> RegisterSession:
@@ -486,16 +663,31 @@ def cash_move(db: Session, ctx: AuthContext, store: Store, sid: uuid.UUID, data:
     rs = _get_session(db, store, sid)
     if rs.status != "open":
         raise ValidationFailed("Session is closed")
-    cm = CashMovement(org_id=store.org_id, store_id=store.id, register_session_id=rs.id, direction=data.direction,
-                      amount=q2(data.amount), reason=data.reason, created_by=ctx.user_id)
+    cm = CashMovement(
+        org_id=store.org_id,
+        store_id=store.id,
+        register_session_id=rs.id,
+        direction=data.direction,
+        amount=q2(data.amount),
+        reason=data.reason,
+        created_by=ctx.user_id,
+    )
     db.add(cm)
-    audit.record(db, "register.cash_movement", ctx=ctx, store_id=store.id, entity_type="register_session",
-                 entity_id=rs.id, data={"direction": data.direction, "amount": str(data.amount)})
+    audit.record(
+        db,
+        "register.cash_movement",
+        ctx=ctx,
+        store_id=store.id,
+        entity_type="register_session",
+        entity_id=rs.id,
+        data={"direction": data.direction, "amount": str(data.amount)},
+    )
     return cm
 
 
-def close_session(db: Session, ctx: AuthContext, store: Store, sid: uuid.UUID, counted: Decimal,
-                  notes: str | None) -> RegisterSession:
+def close_session(
+    db: Session, ctx: AuthContext, store: Store, sid: uuid.UUID, counted: Decimal, notes: str | None
+) -> RegisterSession:
     rs = _get_session(db, store, sid, lock=True)
     if rs.status != "open":
         raise ValidationFailed("Session already closed")
@@ -506,9 +698,15 @@ def close_session(db: Session, ctx: AuthContext, store: Store, sid: uuid.UUID, c
     rs.counted_cash = q2(counted)
     rs.variance = q2(Decimal(counted) - Decimal(rs.expected_cash))
     rs.status, rs.closed_by, rs.closed_at, rs.notes = "closed", ctx.user_id, now, notes
-    audit.record(db, "register.closed", ctx=ctx, store_id=store.id, entity_type="register_session", entity_id=rs.id,
-                 data={"expected": str(rs.expected_cash), "counted": str(rs.counted_cash),
-                       "variance": str(rs.variance)})
+    audit.record(
+        db,
+        "register.closed",
+        ctx=ctx,
+        store_id=store.id,
+        entity_type="register_session",
+        entity_id=rs.id,
+        data={"expected": str(rs.expected_cash), "counted": str(rs.counted_cash), "variance": str(rs.variance)},
+    )
     return rs
 
 
@@ -520,35 +718,57 @@ def daily_summary(db: Session, store: Store, day: dt.date, tz: str) -> dict:
     start = dt.datetime.combine(day, dt.time.min, z)
     end = start + dt.timedelta(days=1)
     base = and_(Sale.store_id == store.id, Sale.sold_at >= start, Sale.sold_at < end)
-    agg = db.execute(select(
-        func.count(), func.coalesce(func.sum(Sale.gross_amount), 0), func.coalesce(func.sum(Sale.discount_total), 0),
-        func.coalesce(func.sum(Sale.taxable_value), 0), func.coalesce(func.sum(Sale.tax_total), 0),
-        func.coalesce(func.sum(Sale.grand_total), 0), func.coalesce(func.sum(Sale.cogs_total), 0),
-        func.coalesce(func.sum(Sale.round_off), 0),
-    ).where(base, Sale.status != "voided")).one()
+    agg = db.execute(
+        select(
+            func.count(),
+            func.coalesce(func.sum(Sale.gross_amount), 0),
+            func.coalesce(func.sum(Sale.discount_total), 0),
+            func.coalesce(func.sum(Sale.taxable_value), 0),
+            func.coalesce(func.sum(Sale.tax_total), 0),
+            func.coalesce(func.sum(Sale.grand_total), 0),
+            func.coalesce(func.sum(Sale.cogs_total), 0),
+            func.coalesce(func.sum(Sale.round_off), 0),
+        ).where(base, Sale.status != "voided")
+    ).one()
     count, gross, disc, taxable, taxt, grand, cogs, rnd = agg
-    voids = db.execute(select(func.count(), func.coalesce(func.sum(Sale.grand_total), 0))
-                       .where(base, Sale.status == "voided")).one()
-    pm = db.execute(select(Payment.method, func.sum(Payment.amount)).join(Sale, Sale.id == Payment.sale_id)
-                    .where(base, Sale.status != "voided").group_by(Payment.method)).all()
-    rets = db.execute(select(func.count(), func.coalesce(func.sum(SaleReturn.refund_total), 0),
-                             func.coalesce(func.sum(SaleReturn.taxable_value), 0),
-                             func.coalesce(func.sum(SaleReturn.cost_reversal), 0))
-                      .where(SaleReturn.store_id == store.id, SaleReturn.returned_at >= start,
-                             SaleReturn.returned_at < end)).one()
+    voids = db.execute(
+        select(func.count(), func.coalesce(func.sum(Sale.grand_total), 0)).where(base, Sale.status == "voided")
+    ).one()
+    pm = db.execute(
+        select(Payment.method, func.sum(Payment.amount))
+        .join(Sale, Sale.id == Payment.sale_id)
+        .where(base, Sale.status != "voided")
+        .group_by(Payment.method)
+    ).all()
+    rets = db.execute(
+        select(
+            func.count(),
+            func.coalesce(func.sum(SaleReturn.refund_total), 0),
+            func.coalesce(func.sum(SaleReturn.taxable_value), 0),
+            func.coalesce(func.sum(SaleReturn.cost_reversal), 0),
+        ).where(SaleReturn.store_id == store.id, SaleReturn.returned_at >= start, SaleReturn.returned_at < end)
+    ).one()
     net_sales = Decimal(taxable) - Decimal(rets[2])
     net_cogs = Decimal(cogs) - Decimal(rets[3])
     return {
-        "date": day.isoformat(), "bills": count, "gross_amount": str(q2(gross)), "discounts": str(q2(disc)),
-        "returns_refunded": str(q2(rets[1])), "returns_count": rets[0],
-        "net_sales_excl_tax": str(q2(net_sales)), "tax_collected": str(q2(taxt)), "round_off": str(q2(rnd)),
-        "collections_total": str(q2(grand)), "cogs": str(q2(net_cogs)),
+        "date": day.isoformat(),
+        "bills": count,
+        "gross_amount": str(q2(gross)),
+        "discounts": str(q2(disc)),
+        "returns_refunded": str(q2(rets[1])),
+        "returns_count": rets[0],
+        "net_sales_excl_tax": str(q2(net_sales)),
+        "tax_collected": str(q2(taxt)),
+        "round_off": str(q2(rnd)),
+        "collections_total": str(q2(grand)),
+        "cogs": str(q2(net_cogs)),
         "gross_profit": str(q2(net_sales - net_cogs)),
         "avg_bill_value": str(q2(Decimal(grand) / count)) if count else "0.00",
-        "voided_bills": voids[0], "voided_amount": str(q2(voids[1])),
+        "voided_bills": voids[0],
+        "voided_amount": str(q2(voids[1])),
         "by_payment_method": {m: str(q2(a)) for m, a in pm},
         "basis": "Net sales = taxable value of bills (after discounts, excl. GST) minus returns. Gross profit = "
-                 "net sales - cost of goods (moving average cost). Operating expenses are not included here.",
+        "net sales - cost of goods (moving average cost). Operating expenses are not included here.",
     }
 
 
@@ -558,21 +778,34 @@ def pos_catalogue(db: Session, store: Store) -> list[s.PosProductOut]:
     cfg = tax.get_config(db, org_id)
     today = dt.date.today()
     rates = {r.code: r for r in tax.list_rates(db, org_id, today)}
-    products = db.scalars(select(Product).where(Product.org_id == org_id, Product.status == "active",
-                                                Product.product_type.in_(("standard", "menu_item")))
-                          .order_by(Product.name)).all()
-    levels = {lv.product_id: lv.qty_on_hand for lv in db.scalars(select(StockLevel).where(
-        StockLevel.store_id == store.id))}
+    products = db.scalars(
+        select(Product)
+        .where(Product.org_id == org_id, Product.status == "active", Product.product_type.in_(("standard", "menu_item")))
+        .order_by(Product.name)
+    ).all()
+    levels = {lv.product_id: lv.qty_on_hand for lv in db.scalars(select(StockLevel).where(StockLevel.store_id == store.id))}
     out = []
     for p in products:
         r = rates.get(p.tax_rate_code or "")
-        out.append(s.PosProductOut(
-            id=p.id, name=p.name, local_name=p.local_name, sku=p.sku, product_type=p.product_type,
-            category_id=p.category_id, unit_code=p.unit_code, selling_price=p.selling_price, mrp=p.mrp,
-            min_selling_price=p.min_selling_price, price_includes_tax=p.price_includes_tax,
-            tax_rate_code=p.tax_rate_code,
-            tax_rate_pct=(Decimal(r.rate_pct) + Decimal(r.cess_pct)) if r and cfg.gst_status == "regular" else ZERO,
-            barcodes=[b.barcode for b in p.barcodes], is_weighed=p.is_weighed,
-            stock_qty=levels.get(p.id) if p.track_inventory else None, variant_attributes=p.variant_attributes,
-        ))
+        out.append(
+            s.PosProductOut(
+                id=p.id,
+                name=p.name,
+                local_name=p.local_name,
+                sku=p.sku,
+                product_type=p.product_type,
+                category_id=p.category_id,
+                unit_code=p.unit_code,
+                selling_price=p.selling_price,
+                mrp=p.mrp,
+                min_selling_price=p.min_selling_price,
+                price_includes_tax=p.price_includes_tax,
+                tax_rate_code=p.tax_rate_code,
+                tax_rate_pct=(Decimal(r.rate_pct) + Decimal(r.cess_pct)) if r and cfg.gst_status == "regular" else ZERO,
+                barcodes=[b.barcode for b in p.barcodes],
+                is_weighed=p.is_weighed,
+                stock_qty=levels.get(p.id) if p.track_inventory else None,
+                variant_attributes=p.variant_attributes,
+            )
+        )
     return out

@@ -49,21 +49,37 @@ def update_category(cid: uuid.UUID, data: s.CategoryIn, ctx: Manage, db: DB) -> 
 
 @router.get("/products", response_model=Page[s.ProductOut])
 def list_products(
-    ctx: View, db: DB, page: Annotated[PageParams, Depends()], store_id: Annotated[uuid.UUID | None, Depends(_store)],
-    category_id: uuid.UUID | None = None, product_type: str | None = None,
-    status: Annotated[str | None, Query()] = "active", parent_id: uuid.UUID | None = None,
+    ctx: View,
+    db: DB,
+    page: Annotated[PageParams, Depends()],
+    store_id: Annotated[uuid.UUID | None, Depends(_store)],
+    category_id: uuid.UUID | None = None,
+    product_type: str | None = None,
+    status: Annotated[str | None, Query()] = "active",
+    parent_id: uuid.UUID | None = None,
     sellable_only: bool = False,
 ) -> Page[s.ProductOut]:
-    items, total = service.list_products(db, ctx.require_org(), page, category_id=category_id,
-                                         product_type=product_type, status=status or None, parent_id=parent_id,
-                                         sellable_only=sellable_only)
+    items, total = service.list_products(
+        db,
+        ctx.require_org(),
+        page,
+        category_id=category_id,
+        product_type=product_type,
+        status=status or None,
+        parent_id=parent_id,
+        sellable_only=sellable_only,
+    )
     allowed = store_id if store_id and ctx.store_allowed(store_id) else None
     return Page(items=service.attach_stock(db, items, allowed), total=total, limit=page.limit, offset=page.offset)
 
 
 @router.get("/products/lookup", response_model=s.ProductOut)
-def lookup(code: Annotated[str, Query(min_length=1, max_length=64)], ctx: View, db: DB,
-           store_id: Annotated[uuid.UUID | None, Depends(_store)]) -> s.ProductOut:
+def lookup(
+    code: Annotated[str, Query(min_length=1, max_length=64)],
+    ctx: View,
+    db: DB,
+    store_id: Annotated[uuid.UUID | None, Depends(_store)],
+) -> s.ProductOut:
     p, _unit = service.lookup(db, ctx.require_org(), code)
     return service.attach_stock(db, [p], store_id if store_id and ctx.store_allowed(store_id) else None)[0]
 
@@ -77,8 +93,7 @@ def create_product(data: s.ProductIn, ctx: Manage, db: DB) -> s.ProductOut:
 
 
 @router.get("/products/{pid}", response_model=s.ProductOut)
-def get_product(pid: uuid.UUID, ctx: View, db: DB, store_id: Annotated[uuid.UUID | None, Depends(_store)]
-                ) -> s.ProductOut:
+def get_product(pid: uuid.UUID, ctx: View, db: DB, store_id: Annotated[uuid.UUID | None, Depends(_store)]) -> s.ProductOut:
     p = service.get_product(db, ctx.require_org(), pid)
     return service.attach_stock(db, [p], store_id if store_id and ctx.store_allowed(store_id) else None)[0]
 

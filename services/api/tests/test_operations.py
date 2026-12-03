@@ -10,7 +10,7 @@ from tests.conftest import Api, add_member, make_business
 from tests.helpers import grn, product, sell, sell_cash, stock_of, supplier
 
 
-def D(x) -> Decimal:  # noqa: N802
+def D(x) -> Decimal:
     return Decimal(str(x))
 
 
@@ -21,14 +21,14 @@ def test_scenario1_unregistered_kirana(client):
     assert tax["gst_status"] == "unregistered" and tax["document_type"] == "cash_memo" and tax["gstin"] is None
 
     rice = product(api, "Sona Masoori Rice", "62", unit_code="kg", conversions=[{"unit_code": "bag", "factor": "25"}])
-    milk = product(api, "Amul Taaza 500ml", "28", unit_code="pcs", track_expiry=True, shelf_life_days=3,
-                   generate_barcode=True)
+    milk = product(
+        api, "Amul Taaza 500ml", "28", unit_code="pcs", track_expiry=True, shelf_life_days=3, generate_barcode=True
+    )
     assert milk["barcodes"][0]["barcode"].startswith("29") and len(milk["barcodes"][0]["barcode"]) == 13
     sup = supplier(api, "Sharma Traders")
 
     # opening stock for milk, purchase for rice: 2 bags x ₹1250 = 50 kg @ ₹50/kg
-    api.post("/inventory/opening", {"items": [{"product_id": milk["id"], "qty": "20", "unit_cost": "24"}]},
-             expected=201)
+    api.post("/inventory/opening", {"items": [{"product_id": milk["id"], "qty": "20", "unit_cost": "24"}]}, expected=201)
     g = grn(api, sup["id"], [{"product_id": rice["id"], "qty": "2", "unit_code": "bag", "unit_cost": "1250"}])
     assert g["items"][0]["stock_qty"] == "50.0000" and g["items"][0]["stock_unit_cost"] == "50.000000"
     assert stock_of(api, rice["id"]) == "50.0000"
@@ -50,8 +50,9 @@ def test_scenario1_unregistered_kirana(client):
 
     # expenses + profitability inputs
     cats = {c["code"]: c for c in api.get("/expenses/categories")}
-    api.post("/expenses", {"category_id": cats["electricity"]["id"], "amount": "1500", "expense_date": "2026-12-01"},
-             expected=201)
+    api.post(
+        "/expenses", {"category_id": cats["electricity"]["id"], "amount": "1500", "expense_date": "2026-12-01"}, expected=201
+    )
     summary = api.get("/sales/summary")
     assert summary["bills"] >= 1 and D(summary["gross_profit"]) == D("38.00")
 
@@ -62,10 +63,12 @@ def test_scenario1_unregistered_kirana(client):
 
 def test_idempotent_sale_replay(kirana: Api):
     p = product(kirana, "Parle-G", "10")
-    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "100", "unit_cost": "8"}]},
-                expected=201)
-    body = {"client_txn_id": f"txn-{uuid.uuid4()}", "lines": [{"product_id": p["id"], "qty": "3"}],
-            "payments": [{"method": "upi", "amount": "30", "reference": "UPI123"}]}
+    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "100", "unit_cost": "8"}]}, expected=201)
+    body = {
+        "client_txn_id": f"txn-{uuid.uuid4()}",
+        "lines": [{"product_id": p["id"], "qty": "3"}],
+        "payments": [{"method": "upi", "amount": "30", "reference": "UPI123"}],
+    }
     first = kirana.post("/sales", body, expected=201)
     second = kirana.post("/sales", body, expected=200)
     assert second["id"] == first["id"] and second["replayed"] is True
@@ -75,17 +78,22 @@ def test_idempotent_sale_replay(kirana: Api):
 
 def test_concurrent_sales_same_item_and_duplicate_submissions(app, kirana: Api):
     p = product(kirana, "Maggi", "14")
-    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "50", "unit_cost": "11"}]},
-                expected=201)
+    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "50", "unit_cost": "11"}]}, expected=201)
     dup_id = f"txn-{uuid.uuid4()}"
     results: list[int] = []
 
     def worker(i: int) -> None:
         with TestClient(app) as c:
             cid = dup_id if i < 4 else f"txn-{uuid.uuid4()}"
-            r = c.post("/api/v1/sales", headers=kirana.headers(),
-                       json={"client_txn_id": cid, "lines": [{"product_id": p["id"], "qty": "1"}],
-                             "payments": [{"method": "cash", "amount": "14"}]})
+            r = c.post(
+                "/api/v1/sales",
+                headers=kirana.headers(),
+                json={
+                    "client_txn_id": cid,
+                    "lines": [{"product_id": p["id"], "qty": "1"}],
+                    "payments": [{"method": "cash", "amount": "14"}],
+                },
+            )
             results.append(r.status_code)
 
     threads = [threading.Thread(target=worker, args=(i,)) for i in range(10)]
@@ -103,10 +111,17 @@ def test_payment_validation_and_card_safety(kirana: Api):
     p = product(kirana, "Soap", "40")
     r = sell(kirana, [{"product_id": p["id"], "qty": "1"}], [{"method": "cash", "amount": "30"}], expected=422)
     assert r["error"]["code"] == "payment_mismatch"
-    r = sell(kirana, [{"product_id": p["id"], "qty": "1"}],
-             [{"method": "card", "amount": "40", "reference": "4111 1111 1111 1111"}], expected=422)
-    sale = sell(kirana, [{"product_id": p["id"], "qty": "1"}],
-                [{"method": "cash", "amount": "20", "tendered_amount": "50"}, {"method": "upi", "amount": "20"}])
+    r = sell(
+        kirana,
+        [{"product_id": p["id"], "qty": "1"}],
+        [{"method": "card", "amount": "40", "reference": "4111 1111 1111 1111"}],
+        expected=422,
+    )
+    sale = sell(
+        kirana,
+        [{"product_id": p["id"], "qty": "1"}],
+        [{"method": "cash", "amount": "20", "tendered_amount": "50"}, {"method": "upi", "amount": "20"}],
+    )
     cash = next(x for x in sale["payments"] if x["method"] == "cash")
     assert cash["change_given"] == "30.00"
     r = sell(kirana, [{"product_id": p["id"], "qty": "1"}], [{"method": "credit", "amount": "40"}], expected=422)
@@ -128,8 +143,7 @@ def test_gst_regular_inclusive_exclusive_and_composition(client):
     assert "TAX INVOICE" in text and "GSTIN: 07AAACS1234A1Z5" in text and "CGST @9%" in text
 
     # switching to composition: bill of supply, no tax collected; old invoice keeps its snapshot
-    api.put("/tax/config", {"gst_status": "composition", "gstin": "07AAACS1234A1Z5",
-                            "composition_category": "trader"})
+    api.put("/tax/config", {"gst_status": "composition", "gstin": "07AAACS1234A1Z5", "composition_category": "trader"})
     comp = sell_cash(api, [{"product_id": incl["id"], "qty": "1"}], "118")
     assert comp["document_type"] == "bill_of_supply" and comp["tax_total"] == "0.00"
     receipt = api.get(f"/sales/{comp['id']}/receipt")
@@ -145,8 +159,9 @@ def test_rounding_and_bill_discount_allocation(client):
     a = product(api, "Item A", "33.33", tax_rate_code="GST_5", track_inventory=False)
     b = product(api, "Item B", "66.67", tax_rate_code="GST_18", track_inventory=False)
     # 100.00 gross, 10 bill discount split 3.33/6.67
-    sale = sell_cash(api, [{"product_id": a["id"], "qty": "1"}, {"product_id": b["id"], "qty": "1"}], "90",
-                     bill_discount_amount="10")
+    sale = sell_cash(
+        api, [{"product_id": a["id"], "qty": "1"}, {"product_id": b["id"], "qty": "1"}], "90", bill_discount_amount="10"
+    )
     assert sale["discount_total"] == "10.00" and sale["grand_total"] == "90.00"
     items = sale["items"]
     assert D(items[0]["discount_amount"]) + D(items[1]["discount_amount"]) == D("10.00")
@@ -166,22 +181,33 @@ def test_scenario2_qsr_recipe_consumption(client):
     burger = product(api, "Veg Cheese Burger", "120", product_type="menu_item", unit_code="portion")
     assert burger["track_inventory"] is False
     sup = supplier(api, "Bakery")
-    grn(api, sup["id"], [
-        {"product_id": bun["id"], "qty": "50", "unit_cost": "5"},
-        {"product_id": patty["id"], "qty": "50", "unit_cost": "18"},
-        {"product_id": cheese["id"], "qty": "50", "unit_cost": "9"},
-        {"product_id": sauce["id"], "qty": "2", "unit_cost": "250"},
-        {"product_id": veg["id"], "qty": "3", "unit_cost": "60"},
-        {"product_id": box["id"], "qty": "100", "unit_cost": "3"},
-    ])
-    api.post("/recipes", {"product_id": burger["id"], "items": [
-        {"ingredient_id": bun["id"], "qty": "1", "unit_code": "pcs"},
-        {"ingredient_id": patty["id"], "qty": "1", "unit_code": "pcs"},
-        {"ingredient_id": cheese["id"], "qty": "1", "unit_code": "pcs"},
-        {"ingredient_id": sauce["id"], "qty": "20", "unit_code": "g"},
-        {"ingredient_id": veg["id"], "qty": "30", "unit_code": "g", "wastage_pct": "10"},
-        {"ingredient_id": box["id"], "qty": "1", "unit_code": "pcs", "is_packaging": True},
-    ]}, expected=201)
+    grn(
+        api,
+        sup["id"],
+        [
+            {"product_id": bun["id"], "qty": "50", "unit_cost": "5"},
+            {"product_id": patty["id"], "qty": "50", "unit_cost": "18"},
+            {"product_id": cheese["id"], "qty": "50", "unit_cost": "9"},
+            {"product_id": sauce["id"], "qty": "2", "unit_cost": "250"},
+            {"product_id": veg["id"], "qty": "3", "unit_cost": "60"},
+            {"product_id": box["id"], "qty": "100", "unit_cost": "3"},
+        ],
+    )
+    api.post(
+        "/recipes",
+        {
+            "product_id": burger["id"],
+            "items": [
+                {"ingredient_id": bun["id"], "qty": "1", "unit_code": "pcs"},
+                {"ingredient_id": patty["id"], "qty": "1", "unit_code": "pcs"},
+                {"ingredient_id": cheese["id"], "qty": "1", "unit_code": "pcs"},
+                {"ingredient_id": sauce["id"], "qty": "20", "unit_code": "g"},
+                {"ingredient_id": veg["id"], "qty": "30", "unit_code": "g", "wastage_pct": "10"},
+                {"ingredient_id": box["id"], "qty": "1", "unit_code": "pcs", "is_packaging": True},
+            ],
+        },
+        expected=201,
+    )
     costing = api.get(f"/products/{burger['id']}/costing")
     # 5 + 18 + 9 + 0.02*250 + 0.033*60 + 3 = 41.98
     assert costing["cost_per_portion"] == "41.98" and costing["contribution_per_portion"] == "78.02"
@@ -194,15 +220,24 @@ def test_scenario2_qsr_recipe_consumption(client):
     assert stock_of(api, box["id"]) == "97.0000"
 
     # recipe revision creates a new version; old version kept
-    api.post("/recipes", {"product_id": burger["id"], "items": [
-        {"ingredient_id": bun["id"], "qty": "1", "unit_code": "pcs"},
-        {"ingredient_id": patty["id"], "qty": "2", "unit_code": "pcs"}]}, expected=201)
+    api.post(
+        "/recipes",
+        {
+            "product_id": burger["id"],
+            "items": [
+                {"ingredient_id": bun["id"], "qty": "1", "unit_code": "pcs"},
+                {"ingredient_id": patty["id"], "qty": "2", "unit_code": "pcs"},
+            ],
+        },
+        expected=201,
+    )
     versions = api.get(f"/recipes/by-product/{burger['id']}")
     assert versions["active"]["version"] == 2 and len(versions["versions"]) == 2
 
     # wastage reduces stock and is valued
-    w = api.post("/inventory/wastage", {"product_id": veg["id"], "qty": "200", "unit_code": "g",
-                                        "reason": "spoiled"}, expected=201)
+    w = api.post(
+        "/inventory/wastage", {"product_id": veg["id"], "qty": "200", "unit_code": "g", "reason": "spoiled"}, expected=201
+    )
     assert w["value"] == "12.00"
 
 
@@ -214,11 +249,25 @@ def test_scenario3_restaurant_tables_kot_bill(client):
     biryani = product(api, "Paneer Biryani", "250", product_type="menu_item", tax_rate_code="GST_5")
     lassi = product(api, "Sweet Lassi", "80", product_type="menu_item", tax_rate_code="GST_5")
     sup = supplier(api)
-    grn(api, sup["id"], [{"product_id": rice["id"], "qty": "10", "unit_cost": "120"},
-                         {"product_id": paneer["id"], "qty": "5", "unit_cost": "380"}])
-    api.post("/recipes", {"product_id": biryani["id"], "items": [
-        {"ingredient_id": rice["id"], "qty": "150", "unit_code": "g"},
-        {"ingredient_id": paneer["id"], "qty": "100", "unit_code": "g"}]}, expected=201)
+    grn(
+        api,
+        sup["id"],
+        [
+            {"product_id": rice["id"], "qty": "10", "unit_cost": "120"},
+            {"product_id": paneer["id"], "qty": "5", "unit_cost": "380"},
+        ],
+    )
+    api.post(
+        "/recipes",
+        {
+            "product_id": biryani["id"],
+            "items": [
+                {"ingredient_id": rice["id"], "qty": "150", "unit_code": "g"},
+                {"ingredient_id": paneer["id"], "qty": "100", "unit_code": "g"},
+            ],
+        },
+        expected=201,
+    )
 
     t = api.post("/restaurant/tables", {"name": "T1", "area": "Hall", "seats": 4}, expected=201)
     order = api.post("/restaurant/orders", {"table_id": t["id"], "covers": 2}, expected=201)
@@ -235,12 +284,16 @@ def test_scenario3_restaurant_tables_kot_bill(client):
     tables = api.get("/restaurant/tables")
     assert tables[0]["status"] == "occupied" and tables[0]["running_total"] == "660.00"
 
-    bill = api.post(f"/restaurant/orders/{order['id']}/bill",
-                    {"payments": [{"method": "card", "amount": "660", "reference": "1234"}]}, expected=201)
+    bill = api.post(
+        f"/restaurant/orders/{order['id']}/bill",
+        {"payments": [{"method": "card", "amount": "660", "reference": "1234"}]},
+        expected=201,
+    )
     assert bill["document_type"] == "tax_invoice" and bill["channel"] == "dine_in"
     assert bill["grand_total"] == "660.00" and D(bill["tax_total"]) == D("31.43")
-    again = api.post(f"/restaurant/orders/{order['id']}/bill",
-                     {"payments": [{"method": "card", "amount": "660"}]}, expected=200)
+    again = api.post(
+        f"/restaurant/orders/{order['id']}/bill", {"payments": [{"method": "card", "amount": "660"}]}, expected=200
+    )
     assert again["id"] == bill["id"]
     assert stock_of(api, rice["id"]) == "9.7000" and stock_of(api, paneer["id"]) == "4.8000"
     assert api.get("/restaurant/tables")[0]["status"] == "free"
@@ -250,8 +303,9 @@ def test_scenario3_restaurant_tables_kot_bill(client):
 def test_scenario4_retail_variants_return(client):
     api = make_business(client, "retail", gst_status="unregistered")
     tee = product(api, "Cotton T-Shirt", "499", sku="TEE")
-    variants = api.post(f"/products/{tee['id']}/variants",
-                        {"attributes": {"size": ["S", "M", "L"], "colour": ["Red", "Blue"]}}, expected=201)
+    variants = api.post(
+        f"/products/{tee['id']}/variants", {"attributes": {"size": ["S", "M", "L"], "colour": ["Red", "Blue"]}}, expected=201
+    )
     assert len(variants) == 6
     assert all(v["barcodes"] and v["sku"].startswith("TEE-") for v in variants)
     assert api.get(f"/products/{tee['id']}")["product_type"] == "variant_parent"
@@ -262,23 +316,35 @@ def test_scenario4_retail_variants_return(client):
     assert found["id"] == red_m["id"]
     sale = sell_cash(api, [{"product_id": red_m["id"], "qty": "2"}], "998")
     assert stock_of(api, red_m["id"]) == "8.0000"
-    ret = api.post(f"/sales/{sale['id']}/returns", {
-        "client_txn_id": f"ret-{uuid.uuid4()}", "reason": "Size issue", "restock": True,
-        "lines": [{"sale_item_id": sale["items"][0]["id"], "qty": "1"}]}, expected=201)
+    ret = api.post(
+        f"/sales/{sale['id']}/returns",
+        {
+            "client_txn_id": f"ret-{uuid.uuid4()}",
+            "reason": "Size issue",
+            "restock": True,
+            "lines": [{"sale_item_id": sale["items"][0]["id"], "qty": "1"}],
+        },
+        expected=201,
+    )
     assert ret["refund_total"] == "499.00" and ret["return_number"].startswith("R")
     assert stock_of(api, red_m["id"]) == "9.0000"
     assert api.get(f"/sales/{sale['id']}")["status"] == "partially_returned"
-    api.post(f"/sales/{sale['id']}/returns", {
-        "client_txn_id": f"ret-{uuid.uuid4()}", "reason": "again",
-        "lines": [{"sale_item_id": sale["items"][0]["id"], "qty": "2"}]}, expected=422)  # only 1 left
+    api.post(
+        f"/sales/{sale['id']}/returns",
+        {
+            "client_txn_id": f"ret-{uuid.uuid4()}",
+            "reason": "again",
+            "lines": [{"sale_item_id": sale["items"][0]["id"], "qty": "2"}],
+        },
+        expected=422,
+    )  # only 1 left
     # cannot sell the parent template
     sell_cash(api, [{"product_id": tee["id"], "qty": "1"}], "499", expected=422)
 
 
 def test_void_reverses_stock(kirana: Api):
     p = product(kirana, "Tea 250g", "120")
-    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "10", "unit_cost": "95"}]},
-                expected=201)
+    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "10", "unit_cost": "95"}]}, expected=201)
     sale = sell_cash(kirana, [{"product_id": p["id"], "qty": "4"}], "480")
     voided = kirana.post(f"/sales/{sale['id']}/void", {"reason": "Customer cancelled"})
     assert voided["status"] == "voided" and voided["grand_total"] == "480.00"  # amounts preserved
@@ -303,24 +369,52 @@ def test_procurement_po_approval_grn_invoice(client):
     pm = add_member(owner, "procurement_manager")
     oil = product(owner, "Sunflower Oil 1L", "160", conversions=[{"unit_code": "carton", "factor": "12"}])
     sup = supplier(owner, "Oil Distributor")
-    po = pm.post("/procurement/orders", {"supplier_id": sup["id"], "submit": True, "items": [
-        {"product_id": oil["id"], "qty": "2", "unit_code": "carton", "unit_price": "1500"}]}, expected=201)
+    po = pm.post(
+        "/procurement/orders",
+        {
+            "supplier_id": sup["id"],
+            "submit": True,
+            "items": [{"product_id": oil["id"], "qty": "2", "unit_code": "carton", "unit_price": "1500"}],
+        },
+        expected=201,
+    )
     assert po["status"] == "pending_approval" and po["total"] == "3000.00"
     pm.post(f"/procurement/orders/{po['id']}/approve", expected=403)  # cannot approve own PO
     owner.post(f"/procurement/orders/{po['id']}/approve")
     line = po["items"][0]
-    pm.post("/procurement/grns", {"supplier_id": sup["id"], "po_id": po["id"], "items": [
-        {"product_id": oil["id"], "po_item_id": line["id"], "qty": "5", "unit_code": "carton",
-         "unit_cost": "1500"}]}, expected=422)  # over-receipt
-    g = pm.post("/procurement/grns", {"supplier_id": sup["id"], "po_id": po["id"], "client_txn_id": "grn-abc-123",
-                                      "items": [{"product_id": oil["id"], "po_item_id": line["id"], "qty": "1",
-                                                 "unit_code": "carton", "unit_cost": "1600"}]}, expected=201)
+    pm.post(
+        "/procurement/grns",
+        {
+            "supplier_id": sup["id"],
+            "po_id": po["id"],
+            "items": [
+                {"product_id": oil["id"], "po_item_id": line["id"], "qty": "5", "unit_code": "carton", "unit_cost": "1500"}
+            ],
+        },
+        expected=422,
+    )  # over-receipt
+    g = pm.post(
+        "/procurement/grns",
+        {
+            "supplier_id": sup["id"],
+            "po_id": po["id"],
+            "client_txn_id": "grn-abc-123",
+            "items": [
+                {"product_id": oil["id"], "po_item_id": line["id"], "qty": "1", "unit_code": "carton", "unit_cost": "1600"}
+            ],
+        },
+        expected=201,
+    )
     assert any("differs from PO price" in w for w in g["warnings"])
     assert owner.get(f"/procurement/orders/{po['id']}")["status"] == "partially_received"
     assert stock_of(owner, oil["id"]) == "12.0000"
-    inv = {"supplier_id": sup["id"], "invoice_no": "INV-77", "invoice_date": "2026-12-02", "total": "1600",
-           "items": [{"product_id": oil["id"], "description": "Oil carton", "qty": "1", "unit_code": "carton",
-                      "rate": "1600"}]}
+    inv = {
+        "supplier_id": sup["id"],
+        "invoice_no": "INV-77",
+        "invoice_date": "2026-12-02",
+        "total": "1600",
+        "items": [{"product_id": oil["id"], "description": "Oil carton", "qty": "1", "unit_code": "carton", "rate": "1600"}],
+    }
     pm.post("/procurement/invoices", inv, expected=201)
     dup = pm.post("/procurement/invoices", inv, expected=409)
     assert dup["error"]["code"] == "duplicate_invoice"
@@ -335,33 +429,42 @@ def test_procurement_po_approval_grn_invoice(client):
 # ------------------------------------------------------------------ role limits
 def test_cashier_discount_limit_and_inventory_limit(kirana: Api):
     p = product(kirana, "Ghee 1L", "600")
-    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "100", "unit_cost": "500"}]},
-                expected=201)
+    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "100", "unit_cost": "500"}]}, expected=201)
     cashier = add_member(kirana, "cashier")
-    r = sell(cashier, [{"product_id": p["id"], "qty": "1", "discount_amount": "120"}],
-             [{"method": "cash", "amount": "480"}], expected=403)
+    r = sell(
+        cashier,
+        [{"product_id": p["id"], "qty": "1", "discount_amount": "120"}],
+        [{"method": "cash", "amount": "480"}],
+        expected=403,
+    )
     assert r["error"]["code"] == "discount_override_required"
     sell(cashier, [{"product_id": p["id"], "qty": "1", "discount_amount": "50"}], [{"method": "cash", "amount": "550"}])
-    cashier.post("/inventory/adjustments", {"reason_code": "damage", "items": [
-        {"product_id": p["id"], "qty_delta": "-1"}]}, expected=403)
+    cashier.post(
+        "/inventory/adjustments",
+        {"reason_code": "damage", "items": [{"product_id": p["id"], "qty_delta": "-1"}]},
+        expected=403,
+    )
     inv_mgr = add_member(kirana, "inventory_manager")
-    r = inv_mgr.post("/inventory/adjustments", {"reason_code": "damage", "items": [
-        {"product_id": p["id"], "qty_delta": "-30"}]}, expected=403)  # 30 x 500 = 15000 > 10000 limit
+    r = inv_mgr.post(
+        "/inventory/adjustments",
+        {"reason_code": "damage", "items": [{"product_id": p["id"], "qty_delta": "-30"}]},
+        expected=403,
+    )  # 30 x 500 = 15000 > 10000 limit
     assert r["error"]["code"] == "adjustment_limit_exceeded"
-    inv_mgr.post("/inventory/adjustments", {"reason_code": "damage", "items": [
-        {"product_id": p["id"], "qty_delta": "-2"}]}, expected=201)
+    inv_mgr.post(
+        "/inventory/adjustments",
+        {"reason_code": "damage", "items": [{"product_id": p["id"], "qty_delta": "-2"}]},
+        expected=201,
+    )
 
 
 def test_register_session_close(kirana: Api):
     p = product(kirana, "Pen", "10")
     reg = kirana.post("/registers", {"name": "Counter 1"}, expected=201)
     rs = kirana.post("/register-sessions", {"register_id": reg["id"], "opening_float": "500"}, expected=201)
-    sell(kirana, [{"product_id": p["id"], "qty": "5"}], [{"method": "cash", "amount": "50"}],
-         register_session_id=rs["id"])
-    sell(kirana, [{"product_id": p["id"], "qty": "3"}], [{"method": "upi", "amount": "30"}],
-         register_session_id=rs["id"])
-    kirana.post(f"/register-sessions/{rs['id']}/cash", {"direction": "out", "amount": "20", "reason": "Tea"},
-                expected=201)
+    sell(kirana, [{"product_id": p["id"], "qty": "5"}], [{"method": "cash", "amount": "50"}], register_session_id=rs["id"])
+    sell(kirana, [{"product_id": p["id"], "qty": "3"}], [{"method": "upi", "amount": "30"}], register_session_id=rs["id"])
+    kirana.post(f"/register-sessions/{rs['id']}/cash", {"direction": "out", "amount": "20", "reason": "Tea"}, expected=201)
     closed = kirana.post(f"/register-sessions/{rs['id']}/close", {"counted_cash": "525"})
     assert closed["expected_cash"] == "530.00" and closed["variance"] == "-5.00"
     assert closed["totals"]["by_method"]["upi"]["amount"] == "30.00"
@@ -369,15 +472,15 @@ def test_register_session_close(kirana: Api):
 
 def test_stock_count_and_transfer(kirana: Api):
     p = product(kirana, "Salt 1kg", "25")
-    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "40", "unit_cost": "18"}]},
-                expected=201)
+    kirana.post("/inventory/opening", {"items": [{"product_id": p["id"], "qty": "40", "unit_cost": "18"}]}, expected=201)
     count = kirana.post("/inventory/counts", {"product_ids": [p["id"]]}, expected=201)
     kirana.put(f"/inventory/counts/{count['id']}", {"counts": {p["id"]: "37"}})
     posted = kirana.post(f"/inventory/counts/{count['id']}/post")
     assert posted["items"][0]["variance_qty"] == "-3.0000" and posted["variance_value"] == "-54.00"
     b2 = kirana.post("/stores", {"name": "Branch 2", "code": "BR2"}, expected=201)
-    tr = kirana.post("/inventory/transfers", {"to_store_id": b2["id"], "items": [{"product_id": p["id"], "qty": "7"}]},
-                     expected=201)
+    tr = kirana.post(
+        "/inventory/transfers", {"to_store_id": b2["id"], "items": [{"product_id": p["id"], "qty": "7"}]}, expected=201
+    )
     assert stock_of(kirana, p["id"]) == "30.0000"
     branch = Api(kirana.c, kirana.token, kirana.org_id, b2["id"])
     branch.post(f"/inventory/transfers/{tr['id']}/receive")
@@ -387,8 +490,13 @@ def test_stock_count_and_transfer(kirana: Api):
 def test_customer_credit_loyalty_privacy(kirana: Api):
     kirana.put("/customers/loyalty-settings", {"enabled": True, "points_per_100": 2})
     p = product(kirana, "Biscuits", "250", track_inventory=False)
-    sale = sell(kirana, [{"product_id": p["id"], "qty": "2"}], [{"method": "credit", "amount": "500"}],
-                customer_phone="9876543210", customer_name="Ramesh")
+    sale = sell(
+        kirana,
+        [{"product_id": p["id"], "qty": "2"}],
+        [{"method": "credit", "amount": "500"}],
+        customer_phone="9876543210",
+        customer_name="Ramesh",
+    )
     cust = kirana.get(f"/customers/{sale['customer_id']}")
     assert cust["credit_balance"] == "500.00" and cust["loyalty_points"] == 10 and cust["visit_count"] == 1
     kirana.post(f"/customers/{cust['id']}/credit-payments", {"amount": "500", "method": "upi"})

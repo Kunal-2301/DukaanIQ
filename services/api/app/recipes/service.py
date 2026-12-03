@@ -32,12 +32,14 @@ class Requirement:
 
 
 def active_recipe(db: Session, product_id: uuid.UUID) -> Recipe | None:
-    return db.scalar(select(Recipe).where(Recipe.product_id == product_id, Recipe.is_active.is_(True))
-                     .order_by(Recipe.version.desc()))
+    return db.scalar(
+        select(Recipe).where(Recipe.product_id == product_id, Recipe.is_active.is_(True)).order_by(Recipe.version.desc())
+    )
 
 
-def create_version(db: Session, ctx: AuthContext, product_id: uuid.UUID, items: list[dict], yield_qty: Decimal,
-                   notes: str | None) -> Recipe:
+def create_version(
+    db: Session, ctx: AuthContext, product_id: uuid.UUID, items: list[dict], yield_qty: Decimal, notes: str | None
+) -> Recipe:
     org_id = ctx.require_org()
     product = db.scalar(select(Product).where(Product.id == product_id, Product.org_id == org_id))
     if not product:
@@ -58,21 +60,43 @@ def create_version(db: Session, ctx: AuthContext, product_id: uuid.UUID, items: 
         factor(db, ing, it["unit_code"])  # validates that the unit converts to the ingredient's stock unit
         if Decimal(it["qty"]) <= 0:
             raise ValidationFailed("Ingredient quantity must be positive")
-        recipe_items.append(RecipeItem(org_id=org_id, ingredient_id=ing.id, qty=q4(it["qty"]),
-                                       unit_code=it["unit_code"], wastage_pct=q4(it.get("wastage_pct", 0)),
-                                       is_packaging=bool(it.get("is_packaging")),
-                                       substitutes=[str(x) for x in it.get("substitutes", [])], sort_order=i,
-                                       note=it.get("note")))
+        recipe_items.append(
+            RecipeItem(
+                org_id=org_id,
+                ingredient_id=ing.id,
+                qty=q4(it["qty"]),
+                unit_code=it["unit_code"],
+                wastage_pct=q4(it.get("wastage_pct", 0)),
+                is_packaging=bool(it.get("is_packaging")),
+                substitutes=[str(x) for x in it.get("substitutes", [])],
+                sort_order=i,
+                note=it.get("note"),
+            )
+        )
     last = db.scalar(select(func.max(Recipe.version)).where(Recipe.product_id == product.id)) or 0
     for r in db.scalars(select(Recipe).where(Recipe.product_id == product.id, Recipe.is_active.is_(True))):
         r.is_active = False
-    recipe = Recipe(org_id=org_id, product_id=product.id, version=last + 1, is_active=True, yield_qty=q4(yield_qty),
-                    notes=notes, effective_from=utcnow(), created_by=ctx.user_id)
+    recipe = Recipe(
+        org_id=org_id,
+        product_id=product.id,
+        version=last + 1,
+        is_active=True,
+        yield_qty=q4(yield_qty),
+        notes=notes,
+        effective_from=utcnow(),
+        created_by=ctx.user_id,
+    )
     recipe.items = recipe_items
     db.add(recipe)
     db.flush()
-    audit.record(db, "recipe.version_created", ctx=ctx, entity_type="recipe", entity_id=recipe.id,
-                 data={"product_id": str(product.id), "version": recipe.version})
+    audit.record(
+        db,
+        "recipe.version_created",
+        ctx=ctx,
+        entity_type="recipe",
+        entity_id=recipe.id,
+        data={"product_id": str(product.id), "version": recipe.version},
+    )
     return recipe
 
 
@@ -103,8 +127,9 @@ def cost_breakdown(db: Session, recipe: Recipe, store_id: uuid.UUID | None) -> t
     for req in requirements(db, recipe, Decimal("1")):
         lvl = None
         if store_id:
-            lvl = db.scalar(select(StockLevel).where(StockLevel.store_id == store_id,
-                                                     StockLevel.product_id == req.ingredient.id))
+            lvl = db.scalar(
+                select(StockLevel).where(StockLevel.store_id == store_id, StockLevel.product_id == req.ingredient.id)
+            )
         if lvl and lvl.avg_cost:
             uc, src = Decimal(lvl.avg_cost), "wac"
         elif req.ingredient.standard_cost:
@@ -134,13 +159,26 @@ def menu_item_costing(db: Session, org_id: uuid.UUID, product: Product, store_id
             net_price = q2(price * 100 / (100 + Decimal(rate.rate_pct) + Decimal(rate.cess_pct)))
     contribution = net_price - cost
     return {
-        "product_id": str(product.id), "has_recipe": True, "recipe_id": str(recipe.id), "version": recipe.version,
-        "selling_price": str(price), "net_price_excl_tax": str(net_price), "cost_per_portion": str(cost),
+        "product_id": str(product.id),
+        "has_recipe": True,
+        "recipe_id": str(recipe.id),
+        "version": recipe.version,
+        "selling_price": str(price),
+        "net_price_excl_tax": str(net_price),
+        "cost_per_portion": str(cost),
         "contribution_per_portion": str(q2(contribution)),
         "food_cost_pct": str(q2(cost / net_price * 100)) if net_price else None,
         "missing_costs": [ln.name for ln in lines if ln.cost_source == "missing"],
-        "lines": [ln.__dict__ | {"ingredient_id": str(ln.ingredient_id), "qty": str(ln.qty),
-                                 "unit_cost": str(ln.unit_cost), "cost": str(ln.cost)} for ln in lines],
+        "lines": [
+            ln.__dict__
+            | {
+                "ingredient_id": str(ln.ingredient_id),
+                "qty": str(ln.qty),
+                "unit_cost": str(ln.unit_cost),
+                "cost": str(ln.cost),
+            }
+            for ln in lines
+        ],
         "basis": "Cost uses moving weighted-average purchase cost at this store; standard cost where no purchases "
-                 "exist yet. Excludes labour, rent and other overheads.",
+        "exist yet. Excludes labour, rent and other overheads.",
     }

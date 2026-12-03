@@ -28,8 +28,7 @@ def create_org(data: s.OrgCreateIn, ctx: Auth, db: DB) -> s.OrgCreatedOut:
     org, store = service.create_organisation(db, ctx.user, data)
     db.commit()
     token = create_access_token(user_id=ctx.user_id, session_id=ctx.session_id, org_id=org.id)
-    return s.OrgCreatedOut(org=s.OrgOut.model_validate(org), store=s.StoreOut.model_validate(store),
-                           access_token=token)
+    return s.OrgCreatedOut(org=s.OrgOut.model_validate(org), store=s.StoreOut.model_validate(store), access_token=token)
 
 
 @router.get("/orgs/current", response_model=s.OrgOut)
@@ -123,8 +122,9 @@ def list_permissions(ctx: OrgAuth) -> dict[str, str]:
 
 
 @router.get("/events", response_model=list[s.EventOut])
-def list_events(ctx: OrgAuth, db: DB, start: Annotated[dt.date | None, Query()] = None,
-                end: Annotated[dt.date | None, Query()] = None) -> list[s.EventOut]:
+def list_events(
+    ctx: OrgAuth, db: DB, start: Annotated[dt.date | None, Query()] = None, end: Annotated[dt.date | None, Query()] = None
+) -> list[s.EventOut]:
     return [s.EventOut.model_validate(e) for e in service.list_events(db, ctx.require_org(), start, end)]
 
 

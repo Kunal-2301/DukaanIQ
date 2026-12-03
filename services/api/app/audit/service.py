@@ -63,8 +63,14 @@ def record(
 
 
 def list_logs(
-    db: Session, org_id: uuid.UUID, *, entity_type: str | None = None, entity_id: str | None = None,
-    action_prefix: str | None = None, limit: int = 100, offset: int = 0,
+    db: Session,
+    org_id: uuid.UUID,
+    *,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    action_prefix: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
 ) -> list[AuditLog]:
     q = select(AuditLog).where(AuditLog.org_id == org_id)
     if entity_type:

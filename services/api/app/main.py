@@ -57,8 +57,15 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         allow_origins=settings.cors_origin_list,
         allow_credentials=False,  # bearer tokens, no cookies -> no CSRF surface
         allow_methods=["*"],
-        allow_headers=["Authorization", "Content-Type", "X-Org-Id", "X-Store-Id", "X-Request-Id",
-                       "Idempotency-Key", "X-Device-Id"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Org-Id",
+            "X-Store-Id",
+            "X-Request-Id",
+            "Idempotency-Key",
+            "X-Device-Id",
+        ],
         expose_headers=["x-request-id", "content-disposition"],
     )
     install_error_handlers(app)
@@ -93,8 +100,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             checks["redis"] = "ok"
         except Exception:
             checks["redis"] = "unavailable"
-        body = {"status": "ok" if ok else "error", "mode": settings.deployment_mode, "version": VERSION,
-                "checks": checks}
+        body = {"status": "ok" if ok else "error", "mode": settings.deployment_mode, "version": VERSION, "checks": checks}
         return JSONResponse(body, status_code=200 if ok else 503)
 
     return app

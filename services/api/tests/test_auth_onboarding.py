@@ -8,7 +8,7 @@ def test_health(client):
 
 
 def test_register_login_refresh_logout(client):
-    token, email = register(client)
+    _token, email = register(client)
     r = client.post("/api/v1/auth/login", json={"email": email.upper(), "password": "Passw0rd!x"})
     assert r.status_code == 200
     tokens = r.json()
@@ -65,9 +65,11 @@ def test_create_business_for_each_vertical(client):
 
 def test_unregistered_business_must_not_provide_gstin(client):
     token, _ = register(client)
-    r = client.post("/api/v1/orgs", headers={"Authorization": f"Bearer {token}"},
-                    json={"name": "X Shop", "business_type": "kirana", "gst_status": "unregistered",
-                          "gstin": "07AAAAA0000A1Z5"})
+    r = client.post(
+        "/api/v1/orgs",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"name": "X Shop", "business_type": "kirana", "gst_status": "unregistered", "gstin": "07AAAAA0000A1Z5"},
+    )
     assert r.status_code == 422
 
 
@@ -85,10 +87,18 @@ def test_rbac_cashier_cannot_manage(kirana: Api):
 
 def test_custom_role_and_store_restriction(kirana: Api):
     b2 = kirana.post("/stores", {"name": "Branch 2", "code": "B2"}, expected=201)
-    kirana.post("/roles", {"code": "night_cashier", "name": "Night cashier", "permissions": ["sales.create"]},
-                expected=201)
-    m = kirana.post("/members", {"email": f"{uniq()}@x.com", "full_name": "Night", "role_code": "night_cashier",
-                                 "store_ids": [b2["id"]], "temporary_password": "TempPassw0rd!"}, expected=201)
+    kirana.post("/roles", {"code": "night_cashier", "name": "Night cashier", "permissions": ["sales.create"]}, expected=201)
+    m = kirana.post(
+        "/members",
+        {
+            "email": f"{uniq()}@x.com",
+            "full_name": "Night",
+            "role_code": "night_cashier",
+            "store_ids": [b2["id"]],
+            "temporary_password": "TempPassw0rd!",
+        },
+        expected=201,
+    )
     assert m["store_ids"] == [b2["id"]]
     kirana.post("/roles", {"code": "bad", "name": "Bad", "permissions": ["nope.perm"]}, expected=422)
 

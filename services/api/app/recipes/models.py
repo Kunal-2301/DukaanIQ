@@ -23,8 +23,9 @@ class Recipe(IdMixin, TenantMixin, TimestampMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text)
     effective_from: Mapped[dt.datetime | None]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
-    items: Mapped[list[RecipeItem]] = relationship(lazy="selectin", cascade="all, delete-orphan",
-                                                   order_by="RecipeItem.sort_order")
+    items: Mapped[list[RecipeItem]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", order_by="RecipeItem.sort_order"
+    )
 
 
 class RecipeItem(IdMixin, TenantMixin, Base):

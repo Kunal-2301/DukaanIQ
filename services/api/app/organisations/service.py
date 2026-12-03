@@ -38,7 +38,8 @@ def sync_permission_catalogue(db: Session) -> None:
     """Upsert the code-defined permission catalogue and grant new permissions to every owner role."""
     for code, desc in PERMISSIONS.items():
         db.execute(
-            pg_insert(Permission).values(code=code, description=desc)
+            pg_insert(Permission)
+            .values(code=code, description=desc)
             .on_conflict_do_update(index_elements=["code"], set_={"description": desc})
         )
     set_bypass(db, True)
@@ -68,28 +69,55 @@ def create_organisation(db: Session, user: User, data: s.OrgCreateIn) -> tuple[O
     # Must be set before inserting tenant rows so the RLS WITH CHECK clause accepts them.
     set_tenant(db, org_id, user_id=user.id)
     org = Organisation(
-        id=org_id, name=data.name.strip(), legal_name=data.legal_name, business_type=data.business_type,
-        business_category=data.business_category, enabled_modules=modules_for(data.business_type),
-        address_line=data.address_line, city=data.city, state=data.state, state_code=data.state_code,
-        pincode=data.pincode, phone=data.phone, email=data.email, timezone=data.timezone, currency=data.currency,
-        operating_hours=data.operating_hours, planning_info={**data.planning_info,
-                                                             "number_of_branches": data.number_of_branches},
-        is_demo=data.is_demo, created_by=user.id, onboarding_completed_steps=["profile"],
+        id=org_id,
+        name=data.name.strip(),
+        legal_name=data.legal_name,
+        business_type=data.business_type,
+        business_category=data.business_category,
+        enabled_modules=modules_for(data.business_type),
+        address_line=data.address_line,
+        city=data.city,
+        state=data.state,
+        state_code=data.state_code,
+        pincode=data.pincode,
+        phone=data.phone,
+        email=data.email,
+        timezone=data.timezone,
+        currency=data.currency,
+        operating_hours=data.operating_hours,
+        planning_info={**data.planning_info, "number_of_branches": data.number_of_branches},
+        is_demo=data.is_demo,
+        created_by=user.id,
+        onboarding_completed_steps=["profile"],
     )
     db.add(org)
     db.flush()
     roles = _seed_roles(db, org_id)
     db.add(Membership(org_id=org_id, user_id=user.id, role_id=roles["owner"].id))
     store = Store(
-        org_id=org_id, name=data.store_name or data.name, code="MAIN", address_line=data.address_line,
-        city=data.city, state=data.state, state_code=data.state_code, pincode=data.pincode, phone=data.phone,
+        org_id=org_id,
+        name=data.store_name or data.name,
+        code="MAIN",
+        address_line=data.address_line,
+        city=data.city,
+        state=data.state,
+        state_code=data.state_code,
+        pincode=data.pincode,
+        phone=data.phone,
     )
     db.add(store)
     db.flush()
     for hook in _org_init_hooks:
         hook(db, org, store, data)
-    audit.record(db, "org.created", org_id=org_id, user_id=user.id, entity_type="organisation", entity_id=org_id,
-                 data={"business_type": data.business_type, "is_demo": data.is_demo})
+    audit.record(
+        db,
+        "org.created",
+        org_id=org_id,
+        user_id=user.id,
+        entity_type="organisation",
+        entity_id=org_id,
+        data={"business_type": data.business_type, "is_demo": data.is_demo},
+    )
     return org, store
 
 
@@ -99,8 +127,7 @@ def update_organisation(db: Session, ctx: AuthContext, data: s.OrgUpdateIn) -> O
     changes = data.model_dump(exclude_unset=True)
     for k, v in changes.items():
         setattr(org, k, v)
-    audit.record(db, "org.updated", ctx=ctx, entity_type="organisation", entity_id=org.id,
-                 data={"fields": sorted(changes)})
+    audit.record(db, "org.updated", ctx=ctx, entity_type="organisation", entity_id=org.id, data={"fields": sorted(changes)})
     return org
 
 
@@ -112,8 +139,14 @@ def set_modules(db: Session, ctx: AuthContext, modules: list[str]) -> Organisati
     if unknown:
         raise ValidationFailed("Unknown modules", details={"unknown": sorted(unknown)})
     org.enabled_modules = sorted(set(modules) | {"pos", "products", "inventory", "sales"})
-    audit.record(db, "org.modules_changed", ctx=ctx, entity_type="organisation", entity_id=org.id,
-                 data={"modules": ",".join(org.enabled_modules)})
+    audit.record(
+        db,
+        "org.modules_changed",
+        ctx=ctx,
+        entity_type="organisation",
+        entity_id=org.id,
+        data={"modules": ",".join(org.enabled_modules)},
+    )
     return org
 
 
@@ -160,8 +193,9 @@ def update_store(db: Session, ctx: AuthContext, store_id: uuid.UUID, data: s.Sto
     return st
 
 
-def next_document_number(db: Session, org_id: uuid.UUID, store: Store, doc_type: str, prefix: str,
-                         on: dt.date | None = None) -> str:
+def next_document_number(
+    db: Session, org_id: uuid.UUID, store: Store, doc_type: str, prefix: str, on: dt.date | None = None
+) -> str:
     """Gap-free per-store, per-financial-year numbering (Indian FY Apr–Mar). Row lock serialises concurrent callers."""
     on = on or dt.date.today()
     fy_start = on.year if on.month >= 4 else on.year - 1
@@ -174,8 +208,9 @@ def next_document_number(db: Session, org_id: uuid.UUID, store: Store, doc_type:
     db.execute(stmt)
     seq = db.scalar(
         select(DocumentSequence)
-        .where(DocumentSequence.store_id == store.id, DocumentSequence.doc_type == doc_type,
-               DocumentSequence.fiscal_year == fy)
+        .where(
+            DocumentSequence.store_id == store.id, DocumentSequence.doc_type == doc_type, DocumentSequence.fiscal_year == fy
+        )
         .with_for_update()
     )
     assert seq is not None
@@ -194,8 +229,13 @@ def _role_by_code(db: Session, org_id: uuid.UUID, code: str) -> Role:
 
 def member_out(m: Membership) -> s.MemberOut:
     return s.MemberOut(
-        id=m.id, user_id=m.user_id, email=m.user.email, full_name=m.user.full_name, role_code=m.role.code,
-        role_name=m.role.name, store_ids=[str(x) for x in m.store_ids] if m.store_ids is not None else None,
+        id=m.id,
+        user_id=m.user_id,
+        email=m.user.email,
+        full_name=m.user.full_name,
+        role_code=m.role.code,
+        role_name=m.role.name,
+        store_ids=[str(x) for x in m.store_ids] if m.store_ids is not None else None,
         status=m.status,
     )
 
@@ -219,13 +259,18 @@ def invite_member(db: Session, ctx: AuthContext, data: s.MemberInviteIn) -> Memb
         raise Conflict("This person is already a member")
     for sid in data.store_ids or []:
         get_store(db, org_id, sid)
-    m = Membership(org_id=org_id, user_id=user.id, role_id=role.id,
-                   store_ids=[str(x) for x in data.store_ids] if data.store_ids else None)
+    m = Membership(
+        org_id=org_id,
+        user_id=user.id,
+        role_id=role.id,
+        store_ids=[str(x) for x in data.store_ids] if data.store_ids else None,
+    )
     db.add(m)
     db.flush()
     db.refresh(m)
-    audit.record(db, "member.added", ctx=ctx, entity_type="membership", entity_id=m.id,
-                 data={"email": email, "role": role.code})
+    audit.record(
+        db, "member.added", ctx=ctx, entity_type="membership", entity_id=m.id, data={"email": email, "role": role.code}
+    )
     return m
 
 
@@ -234,8 +279,9 @@ def update_member(db: Session, ctx: AuthContext, member_id: uuid.UUID, data: s.M
     m = db.scalar(select(Membership).where(Membership.id == member_id, Membership.org_id == org_id))
     if not m:
         raise NotFound("Member not found")
-    if m.user_id == ctx.user_id and (data.status == "disabled" or (data.role_code and data.role_code != "owner"
-                                                                     and ctx.role_code == "owner")):
+    if m.user_id == ctx.user_id and (
+        data.status == "disabled" or (data.role_code and data.role_code != "owner" and ctx.role_code == "owner")
+    ):
         raise ValidationFailed("You cannot disable or demote yourself")
     if m.role.code == "owner" and ctx.role_code != "owner":
         raise Forbidden("Only an owner can change another owner")
@@ -254,14 +300,27 @@ def update_member(db: Session, ctx: AuthContext, member_id: uuid.UUID, data: s.M
         m.status = data.status
     db.flush()
     db.refresh(m)
-    audit.record(db, "member.updated", ctx=ctx, entity_type="membership", entity_id=m.id,
-                 data=data.model_dump(exclude_unset=True, mode="json"))
+    audit.record(
+        db,
+        "member.updated",
+        ctx=ctx,
+        entity_type="membership",
+        entity_id=m.id,
+        data=data.model_dump(exclude_unset=True, mode="json"),
+    )
     return m
 
 
 def role_out(r: Role) -> s.RoleOut:
-    return s.RoleOut(id=r.id, code=r.code, name=r.name, description=r.description, is_system=r.is_system,
-                     limits=r.limits or {}, permissions=sorted(p.permission_code for p in r.permissions))
+    return s.RoleOut(
+        id=r.id,
+        code=r.code,
+        name=r.name,
+        description=r.description,
+        is_system=r.is_system,
+        limits=r.limits or {},
+        permissions=sorted(p.permission_code for p in r.permissions),
+    )
 
 
 def list_roles(db: Session, ctx: AuthContext) -> list[Role]:
@@ -303,8 +362,14 @@ def update_role(db: Session, ctx: AuthContext, role_id: uuid.UUID, data: s.RoleU
     if data.permissions is not None:
         role.permissions = [RolePermission(org_id=org_id, permission_code=p) for p in _validate_perms(data.permissions)]
     db.flush()
-    audit.record(db, "role.updated", ctx=ctx, entity_type="role", entity_id=role.id,
-                 data={"permissions": ",".join(data.permissions or [])})
+    audit.record(
+        db,
+        "role.updated",
+        ctx=ctx,
+        entity_type="role",
+        entity_id=role.id,
+        data={"permissions": ",".join(data.permissions or [])},
+    )
     return role
 
 
@@ -337,9 +402,13 @@ def delete_event(db: Session, ctx: AuthContext, event_id: uuid.UUID) -> None:
 
 def set_budget(db: Session, ctx: AuthContext, data: s.BudgetIn) -> OrgBudget:
     org_id = ctx.require_org()
-    b = db.scalar(select(OrgBudget).where(OrgBudget.org_id == org_id, OrgBudget.kind == data.kind,
-                                          OrgBudget.store_id == data.store_id if data.store_id else
-                                          OrgBudget.store_id.is_(None)))
+    b = db.scalar(
+        select(OrgBudget).where(
+            OrgBudget.org_id == org_id,
+            OrgBudget.kind == data.kind,
+            OrgBudget.store_id == data.store_id if data.store_id else OrgBudget.store_id.is_(None),
+        )
+    )
     if not b:
         b = OrgBudget(org_id=org_id, kind=data.kind, store_id=data.store_id, amount=data.amount, notes=data.notes)
         db.add(b)
