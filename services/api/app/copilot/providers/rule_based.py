@@ -93,7 +93,7 @@ class RuleBasedProvider:
 
     def extract_json(self, system: str, content_blocks: list[dict], schema: dict) -> tuple[dict, Usage, str]:
         raise ProviderError(
-            "Document extraction from PDFs/images needs an AI provider (LLM_PROVIDER=anthropic). "
+            "Document extraction from PDFs/images needs an AI provider (set LLM_PROVIDER and LLM_MODEL). "
             "Enter the values manually or upload a CSV/Excel file.",
             kind="not_configured",
         )

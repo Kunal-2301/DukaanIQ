@@ -2,9 +2,9 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_FILES = (Path(__file__).resolve().parents[4] / ".env", ".env")
@@ -41,13 +41,24 @@ class Settings(BaseSettings):
     s3_region: str = "ap-south-1"
     max_upload_mb: int = 15
 
-    # "none" = deterministic rule-based assistant (no AI model); "anthropic" = Claude via the Anthropic SDK.
-    llm_provider: Literal["none", "anthropic"] = "none"
-    anthropic_api_key: str = ""  # optional: the SDK also reads ANTHROPIC_API_KEY / `ant auth login` profiles
-    anthropic_model: str = "claude-opus-5-5"
-    anthropic_effort: Literal["low", "medium", "high"] = "medium"
-    anthropic_fallbacks: bool = True  # server-side refusal fallback (beta server-side-fallback-2026-07-01)
-    llm_cost_input_per_mtok_usd: float = 4.0  # used for cost tracking only; update when pricing changes
+    # AI assistant + document AI, through LangChain. "none" = deterministic rule-based assistant (no AI model).
+    # Otherwise any LangChain provider id: anthropic | openai | google_genai | google_vertexai | azure_openai |
+    # bedrock_converse | ollama | groq | mistralai | ... (anthropic, openai and google_genai are installed with [ai]).
+    llm_provider: str = "none"
+    llm_model: str = ""  # provider's model id; defaults to claude-opus-5-5 for anthropic, required for the others
+    llm_api_key: str = ""  # optional; otherwise the provider key below / the provider SDK's own env variable
+    llm_base_url: str = ""  # optional: OpenAI-compatible gateway, Ollama host, proxy...
+    llm_max_tokens: int = 16000
+    llm_timeout_seconds: float = 120.0
+    llm_max_retries: int = 2
+    llm_options: dict[str, Any] = Field(default_factory=dict)  # extra chat-model kwargs (JSON), e.g. {"temperature":0}
+    anthropic_api_key: str = ""
+    openai_api_key: str = ""
+    google_api_key: str = ""
+    anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"  # Claude only
+    anthropic_fallbacks: bool = True  # Claude only: server-side refusal fallback (beta server-side-fallback-2026-07-01)
+    # Cost tracking only (USD per million tokens). Defaults are Claude Opus 5.5 list prices: set them for your model.
+    llm_cost_input_per_mtok_usd: float = 4.0
     llm_cost_output_per_mtok_usd: float = 20.0
     llm_cost_cache_read_per_mtok_usd: float = 0.20
     llm_cost_cache_write_per_mtok_usd: float = 5.0  # 1.25x input for the 5-minute cache
@@ -83,6 +94,11 @@ class Settings(BaseSettings):
     default_timezone: str = "Asia/Kolkata"
     default_currency: str = "INR"
     extra: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("llm_provider")
+    @classmethod
+    def _provider_id(cls, v: str) -> str:
+        return (v or "none").strip().lower()
 
     @property
     def cors_origin_list(self) -> list[str]:

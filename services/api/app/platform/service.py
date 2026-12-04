@@ -169,6 +169,7 @@ def system_health(db: Session) -> dict[str, Any]:
         "deployment_mode": settings.deployment_mode,
         "commercial_model": settings.commercial_model,
         "llm_provider": settings.llm_provider,
+        "llm_model": settings.llm_model,
         "licensing_configured": bool(settings.licence_private_key),
         "storage_backend": settings.storage_backend,
         "environment": settings.environment,

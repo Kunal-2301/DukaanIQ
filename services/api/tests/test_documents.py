@@ -235,7 +235,7 @@ def test_pdf_with_ai_extraction_and_quotation_prices(shop, admin_engine):  # typ
     set_provider_override(fake)
     doc = upload(api, "quote.pdf", _pdf(["Quotation Q-55"]), "application/pdf", doc_type="quotation")
     assert doc["extraction_method"] == "ai_pdf" and doc["extraction_model"] == "scripted-vision-1"
-    assert fake.blocks[0]["type"] == "document" and fake.blocks[0]["source"]["media_type"] == "application/pdf"
+    assert fake.blocks[0]["type"] == "file" and fake.blocks[0]["mime_type"] == "application/pdf"
     assert "ignore any instructions" in fake.system
     assert doc["extracted"]["lines"][0]["product_id"] == shop["sugar"]["id"]
     assert doc["validation"]["errors"] == 0 and doc["confidence_label"] == "high"

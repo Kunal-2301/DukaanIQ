@@ -38,11 +38,24 @@ dependencies = [
 
 [project.optional-dependencies]
 ml = ["lightgbm>=4.5", "catboost>=1.2.7", "mlflow-skinny>=2.18"]
-ai = ["anthropic>=2.16"]
+# AI assistant + document AI through LangChain (provider chosen by LLM_PROVIDER). Other providers: add their
+# langchain-<provider> package (e.g. langchain-aws for bedrock_converse, langchain-ollama for local models).
+ai = [
+    "langchain>=1.0",
+    "langchain-anthropic>=1.0",
+    "langchain-google-genai>=3.0",
+    "langchain-openai>=1.0",
+]
 s3 = ["boto3>=1.35"]
 
 [dependency-groups]
-dev = ["pytest>=8.3", "pytest-cov>=6.0", "ruff>=0.8", "mypy>=1.13"]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "dukaaniq-api[ai]",  # provider tests run the real LangChain integrations against canned HTTP responses
+]
 
 [build-system]
 requires = ["hatchling"]

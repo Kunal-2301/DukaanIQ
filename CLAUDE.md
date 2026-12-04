@@ -22,7 +22,8 @@ retail). Modular monolith. Honest engineering: no fake AI, no fake integrations,
     `replenishment.py`, `pricing.py`, `offers.py`, `risk.py`, `recommendations.py` (lifecycle/apply), `engine.py`
     (orchestrator), `router.py` (/intelligence/*). Worker: `app/worker.py` (Celery). Analytics: `app/analytics`,
     exports: `app/reports`.
-- `app/copilot/` — `providers/` (base interface, `anthropic_provider.py`, `rule_based.py`, factory + test override),
+- `app/copilot/` — `providers/` (base interface, `langchain_provider.py` = any LangChain chat model, `rule_based.py`,
+    factory with cache + `UnavailableProvider` + test override),
     `tools.py` (typed tool registry + `run_tool`), `service.py` (chat loop), `usage.py` (ledger/budget), `router.py`.
     `app/documents/` — `extraction.py` (csv/xlsx/pdf/AI), `service.py` (upload/normalise/validate/correct/approve).
     `app/core/storage.py` — local/S3 object storage.
@@ -70,7 +71,8 @@ cd apps/web && npm run dev                               # web on :3000
 - Recommendations / prices / promotions / POs from AI are **suggestions**; applying needs explicit user approval.
 - LLM never sees the DB; it calls typed tools that run tenant-scoped backend services.
 - UI text via i18n dictionaries (`apps/web/src/i18n/{en,hi}.json`), never hardcoded in components.
-- Before writing the Anthropic provider (Phase 6) invoke the `claude-api` skill for current model ids / SDK usage.
+- LLM access goes **only** through LangChain (`LLM_PROVIDER` = LangChain provider id, `LLM_MODEL`); never import a
+  provider SDK in business code. Provider-specific tuning lives in `langchain_provider.build_chat_model`.
 - Regulatory figures (GST rates/thresholds, FSSAI) are config rows with source URL + verification date, never constants.
 
 ## Gotchas learned
@@ -79,7 +81,9 @@ cd apps/web && npm run dev                               # web on :3000
 - Bill totals are rounded to the rupee (round_off) — compute expected payments accordingly in tests.
 - Sales older than 30 days need `origin` != "online" (e.g. `device_offline`) in tests/imports.
 - rapidfuzz 3 does not lowercase by default: pass `processor=utils.default_process`.
-- Tests replace the LLM with `set_provider_override(...)`; no Anthropic credentials on this machine.
+- Tests replace the LLM with `set_provider_override(...)`; no LLM credentials on this machine. Wire-level provider
+  tests (`test_copilot.py::Wire`) patch `httpx.Client.send` AND `httpx2.Client.send` (the Anthropic/OpenAI SDKs use
+  httpx2); unknown hosts fail the test, `testserver` passes through.
 - Strict tool schemas: no min/max/length/pattern/default keys (see `tools._strict`).
 - **New tenant table?** Add it to `app/sync/policy.py` (`POLICIES` or `CLOUD_ONLY`); if replicated, also create its
   trigger in the migration (`CREATE TRIGGER <t>_sync AFTER INSERT OR UPDATE OR DELETE ... EXECUTE FUNCTION

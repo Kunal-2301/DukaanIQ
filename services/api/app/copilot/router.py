@@ -6,7 +6,7 @@ from pydantic import Field
 
 from app.copilot import service, usage
 from app.copilot import tools as toolbox
-from app.copilot.providers import get_provider
+from app.copilot.providers import UnavailableProvider, get_provider
 from app.core.deps import DB, StoreContext, store_perm
 from app.core.schemas import Schema
 
@@ -28,6 +28,7 @@ def status(sc: Use) -> dict:
         "model": p.model,
         "is_ai": p.is_ai,
         "label": "AI assistant" if p.is_ai else "Built-in assistant (rule-based, no AI model configured)",
+        "error": str(p.error) if isinstance(p, UnavailableProvider) else None,
         "tools": [t.name for t in toolbox.tool_specs(sc)],
     }
 

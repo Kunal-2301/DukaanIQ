@@ -79,11 +79,15 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   elasticity) + API end-to-end
 - 🟡 Promotion performance is observational only (no uplift modelling / controlled experiments yet)
 - 🟡 Weather/temperature features not implemented (no verified provider configured)
-## Phase 6 — GenAI ✅ (backend; Claude provider not exercised against the live API — see notes)
-- ✅ Provider abstraction (`app/copilot/providers`): `anthropic` (official SDK, `claude-opus-5-5`, effort `medium`,
-  strict tool schemas, automatic prompt caching, server-side refusal fallback `fallbacks="default"`, typed error
-  mapping, structured JSON extraction) and `none` → deterministic **rule-based assistant** (English/Hindi/Hinglish
-  keyword router calling the same tools; labelled "not AI" in API responses)
+## Phase 6 — GenAI ✅ (backend; no provider exercised against a live API — see notes)
+- ✅ Provider abstraction (`app/copilot/providers`) **through LangChain** (`langchain_provider.py`, `init_chat_model`):
+  switching Claude / OpenAI / Gemini (or any LangChain provider) is configuration only (`LLM_PROVIDER`, `LLM_MODEL`,
+  key). Converts the tool loop to LangChain messages, normalises stop reasons (`normalized_finish_reason`), token usage
+  (uncached / cache-read / cache-write) and errors (by HTTP status / class, for any integration); structured JSON
+  extraction via `with_structured_output(method="json_schema")`; documents sent as LangChain standard file/image
+  blocks. Claude keeps strict tool schemas, prompt caching, `effort` and the server-side refusal fallback. A
+  misconfigured provider becomes a safe error message (`/copilot/status` shows it), not a 500. `none` → deterministic
+  **rule-based assistant** (English/Hindi/Hinglish keyword router calling the same tools; labelled "not AI")
 - ✅ Copilot tools (`app/copilot/tools.py`): 13 typed, tenant-scoped, permission-checked tools over the deterministic
   services (sales summary, profitability, inventory, purchases, supplier comparison, forecast, expenses, promotions,
   purchase recommendation, monthly report, price what-if, find product) + `propose_action`, which only creates a
@@ -108,10 +112,17 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   / `suppliers.manage`) → purchase invoice through the normal procurement service (optional stock receipt), or
   quotation + unverified supplier prices; every price keeps source + date; reject
 - ✅ Tests: scripted provider through the same interface (tool loop, audit, cost, history, permission denial even when
-  the model asks, propose-only, tenant scoping, budget/rate limit, provider errors), Anthropic adapter against a fake
-  SDK client (request shape, tool round trip, refusal, error mapping), strict-schema conformance, document flows
-- 🟡 **The Anthropic provider has not been run against the live API** (no credentials on the dev machine). To try it:
-  `ant auth login` (or set `ANTHROPIC_API_KEY`), then `LLM_PROVIDER=anthropic`
+  the model asks, propose-only, tenant scoping, budget/rate limit, provider errors); the real LangChain integrations
+  for Claude, OpenAI and Gemini against canned HTTP responses in each provider's wire format (tool round trip incl.
+  Claude thinking blocks / Gemini thought signatures, PDF blocks, refusal, truncation, malformed output, 401/429/5xx/
+  network mapping, provider selection and misconfiguration); strict-schema conformance; document flows
+- 🟡 **No provider has been run against a live API** (no credentials on the dev machine). Wire formats are checked
+  only against canned responses. To try one, set `LLM_PROVIDER` / `LLM_MODEL` / the provider's API key (see
+  `.env.example`) and set `LLM_COST_*` to that model's prices. Through LangChain, Claude needs an API key
+  (`ANTHROPIC_API_KEY` or `LLM_API_KEY`): `ant auth login` profiles are not picked up by langchain-anthropic
+- 🟡 Only anthropic, openai and google_genai integrations are installed; other providers need their
+  `langchain-<provider>` package and are untested. OpenAI/Gemini get non-strict function calling (our optional tool
+  fields don't meet OpenAI strict mode)
 - 🟡 Copilot answers are not streamed (single response per request); no Hindi-specific evaluation set yet
 - 🟡 No OCR without an AI provider (scanned PDFs/photos need manual entry); multi-page invoices > 20 pages are cut
 ## Phase 7 — Hybrid edge/cloud sync ✅ (design: `docs/SYNC_DESIGN.md`)
