@@ -133,3 +133,20 @@ def test_releases(client, admin):  # type: ignore[no-untyped-def]
     admin.post("/admin/releases", body, expected=201)
     assert admin.post("/admin/releases", body, expected=409)["error"]["code"] == "release_exists"
     assert any(r["version"] == "1.4.2" for r in admin.get("/admin/releases"))
+
+
+def test_sentry_initialises_with_a_dsn():  # type: ignore[no-untyped-def]
+    """sentry-sdk 3 removed `send_default_pii`; passing it crashed API startup whenever SENTRY_DSN was set."""
+    import subprocess
+    import sys
+
+    code = (
+        "from fastapi import FastAPI; from app.core.config import Settings;"
+        "from app.core.observability import install_observability;"
+        "import sentry_sdk;"
+        "install_observability(FastAPI(), Settings(_env_file=None, environment='test',"
+        " sentry_dsn='https://public@o0.ingest.sentry.invalid/1'));"
+        "assert sentry_sdk.get_client().is_active(); print('ok')"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-2000:]

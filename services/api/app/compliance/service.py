@@ -398,10 +398,16 @@ def set_food_licence(db: Session, ctx: AuthContext, store_id: uuid.UUID, data: d
 
 def mark_verified(db: Session, actor_id: uuid.UUID, record_type: str, record_id: uuid.UUID, note: str | None) -> dict:
     """Platform staff confirm a record against the official register (e.g. FoSCoS licence search)."""
-    model = {"food_licence": FoodLicenceRecord, "business_compliance": BusinessCompliance}.get(record_type)
+    models: dict[str, type[FoodLicenceRecord] | type[BusinessCompliance]] = {
+        "food_licence": FoodLicenceRecord,
+        "business_compliance": BusinessCompliance,
+    }
+    model = models.get(record_type)
     if model is None:
         raise ValidationFailed("record_type must be food_licence or business_compliance", code="bad_record_type")
-    rec = db.get(model, record_id)
+    rec: FoodLicenceRecord | BusinessCompliance | None = (
+        db.get(FoodLicenceRecord, record_id) if model is FoodLicenceRecord else db.get(BusinessCompliance, record_id)
+    )
     if rec is None:
         raise NotFound("Record not found")
     rec.verification_status, rec.verified_by, rec.verified_at = "verified", actor_id, utcnow()
@@ -593,7 +599,7 @@ def overview(db: Session, ctx: AuthContext) -> dict[str, Any]:
                 for st in stores
             ]
         else:
-            rows = [item_dict(recs[0]) if recs else {"status": "not_started"}]
+            rows = [(item_dict(recs[0]) if recs else None) or {"status": "not_started"}]
         checklist.append({**requirement_dict(r), "records": rows})
     cfg = settings_of(db, org)
     return {

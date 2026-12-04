@@ -93,5 +93,6 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(IntegrityError)
     async def _integrity(_: Request, exc: IntegrityError) -> JSONResponse:
         # Constraint violations that escaped service-level checks. Logged (without params) and surfaced as 409.
-        log.warning("integrity_error", constraint=getattr(exc.orig, "diag", None) and exc.orig.diag.constraint_name)
+        diag = getattr(exc.orig, "diag", None)
+        log.warning("integrity_error", constraint=getattr(diag, "constraint_name", None))
         return JSONResponse(status_code=409, content=_body("integrity_conflict", "The change conflicts with existing data"))

@@ -143,7 +143,10 @@ def clearance_offers(db: Session, org: Organisation, store: Store) -> list[dict]
         )
     ).all()
     for b, p in batches:
-        days_left = (b.expiry_date - dt.date.today()).days + 1
+        expiry = b.expiry_date
+        if expiry is None:
+            continue
+        days_left = (expiry - dt.date.today()).days + 1
         d = demand.get(p.id)
         exp_sales = (d["qty"] / 14 * days_left) if d else None
         excess = Decimal(b.qty_remaining) - (exp_sales or ZERO)
@@ -175,7 +178,7 @@ def clearance_offers(db: Session, org: Organisation, store: Store) -> list[dict]
                 ),
                 "evidence": {
                     "batch_id": str(b.id),
-                    "expiry_date": b.expiry_date.isoformat(),
+                    "expiry_date": expiry.isoformat(),
                     "qty": str(b.qty_remaining),
                     "forecast_until_expiry": str(q2(exp_sales)) if exp_sales is not None else None,
                 },
@@ -190,7 +193,7 @@ def clearance_offers(db: Session, org: Organisation, store: Store) -> list[dict]
                 "severity": "warning",
                 "confidence": "medium",
                 "fingerprint": f"clearance:{b.id}",
-                "valid_until": dt.datetime.combine(b.expiry_date, dt.time.max, dt.UTC),
+                "valid_until": dt.datetime.combine(expiry, dt.time.max, dt.UTC),
             }
         )
     dead = inventory.dead_stock(db, store, 60)

@@ -175,8 +175,8 @@ def suggest(
         .where(SupplierProduct.org_id == org_id)
     ).all()
     sup_by_product: dict[uuid.UUID, list[tuple[SupplierProduct, Supplier]]] = {}
-    for sp, s in sp_rows:
-        sup_by_product.setdefault(sp.product_id, []).append((sp, s))
+    for sp_row, sup_row in sp_rows:
+        sup_by_product.setdefault(sp_row.product_id, []).append((sp_row, sup_row))
     suggestions: list[Suggestion] = []
     for p in products:
         d = demand.get(p.id)
@@ -193,7 +193,8 @@ def suggest(
             or next((o for o in opts if o[0].is_preferred), None)
             or (opts[0] if opts else None)
         )
-        sp, sup = chosen if chosen else (None, None)
+        sp: SupplierProduct | None = chosen[0] if chosen else None
+        sup: Supplier | None = chosen[1] if chosen else None
         lead = int((sp.lead_time_days if sp and sp.lead_time_days is not None else sup.lead_time_days if sup else 2) or 1)
         horizon = lead + review_days
         daily = d.daily + [d.daily[-1] if d.daily else 0.0] * max(0, horizon - len(d.daily))
@@ -272,13 +273,13 @@ def suggest(
     suggestions.sort(key=lambda s: (rank[s.urgency], s.days_of_cover if s.days_of_cover is not None else Decimal(0)))
     if budget is not None:
         left = budget
-        for s in suggestions:
-            cost = s.est_cost or ZERO
+        for sg in suggestions:
+            cost = sg.est_cost or ZERO
             if cost <= left:
                 left -= cost
             else:
-                s.budget_status = "deferred_budget"
-                s.explanation.append("Deferred: purchasing budget used by more urgent items.")
+                sg.budget_status = "deferred_budget"
+                sg.explanation.append("Deferred: purchasing budget used by more urgent items.")
     return {
         "forecast_run_id": run_id,
         "service_level": service_level,

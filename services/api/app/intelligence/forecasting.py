@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -167,6 +168,8 @@ def event_types(events: pd.DataFrame | None) -> list[str]:
 def event_features(dates: pd.Series, events: pd.DataFrame | None) -> pd.DataFrame:
     out = pd.DataFrame(index=dates.index)
     d = pd.to_datetime(dates)
+    if events is None:
+        return out
     for et in event_types(events):
         col = np.zeros(len(d))
         for _, e in events[events["event_type"] == et].iterrows():
@@ -244,7 +247,7 @@ def available_algorithms() -> dict[str, str | None]:
 class GlobalModel:
     def __init__(self, algorithm: str, seed: int = 7):
         self.algorithm, self.seed = algorithm, seed
-        self.model = None
+        self.model: Any = None
         self.columns: list[str] = []
         self.categories: list[str] = []
 
@@ -304,7 +307,7 @@ class GlobalModel:
     def importances(self) -> dict[str, float]:
         imp = getattr(self.model, "feature_importances_", None)
         if imp is None and self.algorithm == "catboost":
-            imp = self.model.get_feature_importance()  # type: ignore[union-attr]
+            imp = self.model.get_feature_importance()
         if imp is None:
             return {}
         total = float(np.sum(imp)) or 1.0
@@ -390,12 +393,12 @@ def backtest(
                 name = algo + ("+events" if use_events else "")
                 fr = results.setdefault(name, FoldResult())
                 model = GlobalModel(algo).fit(train, cols)
-                yh = model.predict(test)
+                yh_ml = model.predict(test)
                 ys = scored.loc[list(zip(test["series"], test["date"], strict=True)), "y"].to_numpy(float)
                 fr.y += list(ys)
-                fr.yhat += list(yh)
+                fr.yhat += list(yh_ml)
                 fr.level += list(test["level"].to_numpy(float))
-                fr.per_fold.append({"fold": fold, "origin": origin.date().isoformat(), **metrics(ys, yh)})
+                fr.per_fold.append({"fold": fold, "origin": origin.date().isoformat(), **metrics(ys, yh_ml)})
     return results
 
 
@@ -611,9 +614,9 @@ def forecast(
             }
             sel = min(base_summ, key=lambda k: base_summ[k]["wape"]) if base_summ else "weekday_mean_4w"
             warnings.append(f"Days {b.first_h}-{b.last_h} use {sel}: not enough history to evaluate long-range ML.")
-        summ = evaluations.get(b.name, {}).get(sel) or evaluations.get("h7", {}).get(sel)
+        chosen_summ = evaluations.get(b.name, {}).get(sel) or evaluations.get("h7", {}).get(sel)
         fr = raw.get(b.name, {}).get(sel) or raw.get("h7", {}).get(sel)
-        conf = _confidence(summ["wape"] if summ else None, sufficiency)
+        conf = _confidence(chosen_summ["wape"] if chosen_summ else None, sufficiency)
         algo, use_events = sel.split("+")[0], sel.endswith("+events")
         if algo in algos:
             ext = pd.DataFrame([(s, d) for s in series_list for d in dates], columns=["series", "date"])

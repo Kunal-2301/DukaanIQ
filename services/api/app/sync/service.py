@@ -344,7 +344,7 @@ def pull(db: Session, node: EdgeNode, after: int, limit: int = 500) -> dict:
     more = len(rows) > limit
     rows = rows[:limit]
     node.last_pull_at = utcnow()
-    nxt = rows[-1][0] if more else max(head, after)
+    nxt = rows[-1][0] if more else max(head or 0, after)
     return {
         "changes": [{"position": r[0], "table": r[1], "op": r[2], "pk": r[3], "row": r[4]} for r in rows],
         "next": nxt,

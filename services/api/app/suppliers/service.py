@@ -173,7 +173,7 @@ def compare(db: Session, org_id: uuid.UUID, product_id: uuid.UUID, as_of: dt.dat
                 "stale": age > 60,
             }
         )
-    options.sort(key=lambda o: Decimal(o["price_per_stock_unit"]))
+    options.sort(key=lambda o: Decimal(str(o["price_per_stock_unit"])))
     best = options[0] if options else None
     return {
         "product_id": str(product_id),

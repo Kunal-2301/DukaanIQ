@@ -8,6 +8,7 @@ import uuid
 from collections import Counter
 from decimal import Decimal
 from itertools import combinations
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
@@ -43,7 +44,7 @@ def mine(baskets: list[frozenset[str]], min_support: float = 0.01, min_count: in
             freq[k] = counts[k]
         if not level:
             break
-    rules = []
+    rules: list[dict[str, Any]] = []
     for itemset, cnt in freq.items():
         if len(itemset) < 2:
             continue
@@ -104,7 +105,8 @@ def analyse(
         both = [totals[s] for s, b in zip(sale_ids, baskets, strict=True) if set(items) <= b]
         avg_value = sum(both, Decimal(0)) / len(both) if both else None
         cm = [margins.get(i) for i in items]
-        combined = sum(cm, Decimal(0)) if all(m is not None for m in cm) else None  # type: ignore[arg-type]
+        known = [m for m in cm if m is not None]
+        combined = sum(known, Decimal(0)) if len(known) == len(cm) else None
         row = {
             **r,
             "antecedent_names": [prods[i].name for i in r["antecedent"] if i in prods],

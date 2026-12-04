@@ -258,7 +258,7 @@ def bill_order(
     discount: Decimal,
     customer_phone: str | None,
     customer_name: str | None,
-):  # type: ignore[no-untyped-def]
+):
     o = get_order(db, store, order_id, lock=True)
     if o.status == "billed" and o.sale_id:
         return sales.get_sale(db, store.org_id, o.sale_id), True, []

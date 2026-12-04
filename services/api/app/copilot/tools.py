@@ -148,7 +148,7 @@ def _strict(node: Any) -> Any:
 TOOLS: dict[str, Tool] = {}
 
 
-def tool(name: str, description: str, input_model: type[ToolInput], permission: str, read_only: bool = True):  # type: ignore[no-untyped-def]
+def tool(name: str, description: str, input_model: type[ToolInput], permission: str, read_only: bool = True):
     def deco(fn: Callable) -> Callable:
         TOOLS[name] = Tool(name, description, input_model, permission, fn, read_only)
         return fn
@@ -175,7 +175,7 @@ def _src(what: str, **kw: Any) -> dict:
     return {"source": {"data": what, "computed_at": utcnow().isoformat(timespec="seconds"), **kw}}
 
 
-def resolve_product(db, sc: StoreContext, name: str) -> tuple[Product | None, list[str]]:  # type: ignore[no-untyped-def]
+def resolve_product(db, sc: StoreContext, name: str) -> tuple[Product | None, list[str]]:
     prods = db.scalars(select(Product).where(Product.org_id == sc.org_id, Product.status == "active")).all()
     if not prods:
         return None, []
@@ -187,7 +187,7 @@ def resolve_product(db, sc: StoreContext, name: str) -> tuple[Product | None, li
     return None, [by_id[m[2]].name for m in matches if m[1] >= 50]
 
 
-def _need_product(db, sc: StoreContext, name: str) -> Product | dict:  # type: ignore[no-untyped-def]
+def _need_product(db, sc: StoreContext, name: str) -> Product | dict:
     p, alts = resolve_product(db, sc, name)
     if p is None:
         return {"error": "product_not_found", "query": name, "did_you_mean": alts}
@@ -201,7 +201,7 @@ def _need_product(db, sc: StoreContext, name: str) -> Product | dict:  # type: i
     ProductQuery,
     "products.view",
 )
-def find_product(db, sc: StoreContext, a: ProductQuery) -> dict:  # type: ignore[no-untyped-def]
+def find_product(db, sc: StoreContext, a: ProductQuery) -> dict:
     p = _need_product(db, sc, a.name)
     if isinstance(p, dict):
         return p
@@ -226,7 +226,7 @@ def find_product(db, sc: StoreContext, a: ProductQuery) -> dict:  # type: ignore
     Period,
     "reports.sales",
 )
-def get_sales_summary(db, sc: StoreContext, a: Period) -> dict:  # type: ignore[no-untyped-def]
+def get_sales_summary(db, sc: StoreContext, a: Period) -> dict:
     w = _window(sc, a)
     cur = analytics.pnl(db, sc.org_id, [sc.store_id], w)
     prev = analytics.pnl(db, sc.org_id, [sc.store_id], w.previous())
@@ -261,7 +261,7 @@ def get_sales_summary(db, sc: StoreContext, a: Period) -> dict:  # type: ignore[
 
 
 @tool("get_product_profitability", "Products ranked by gross profit/margin for a period.", ProfitIn, "reports.financial")
-def get_product_profitability(db, sc: StoreContext, a: ProfitIn) -> dict:  # type: ignore[no-untyped-def]
+def get_product_profitability(db, sc: StoreContext, a: ProfitIn) -> dict:
     w = _window(sc, a, 30)
     rows = analytics.product_performance(db, sc.org_id, [sc.store_id], w, limit=1000)
     if a.order == "least_profitable":
@@ -297,7 +297,7 @@ def get_product_profitability(db, sc: StoreContext, a: ProfitIn) -> dict:  # typ
     InventoryIn,
     "inventory.view",
 )
-def get_inventory_status(db, sc: StoreContext, a: InventoryIn) -> dict:  # type: ignore[no-untyped-def]
+def get_inventory_status(db, sc: StoreContext, a: InventoryIn) -> dict:
     out: dict[str, Any] = {}
     if a.product_name:
         p = _need_product(db, sc, a.product_name)
@@ -328,7 +328,12 @@ def get_inventory_status(db, sc: StoreContext, a: InventoryIn) -> dict:  # type:
         ]
     if a.focus in ("expiring", "all"):
         out["expiring_7_days"] = [
-            {"name": p.name, "batch": b.batch_no, "expiry": b.expiry_date.isoformat(), "qty": str(b.qty_remaining)}
+            {
+                "name": p.name,
+                "batch": b.batch_no,
+                "expiry": b.expiry_date.isoformat() if b.expiry_date else None,
+                "qty": str(b.qty_remaining),
+            }
             for b, p in inventory.expiring_batches(db, sc.store, 7)
         ][:30]
     if a.focus in ("dead_stock", "all"):
@@ -340,7 +345,7 @@ def get_inventory_status(db, sc: StoreContext, a: InventoryIn) -> dict:  # type:
 
 
 @tool("get_purchase_history", "Goods received from suppliers in the last N days.", PurchaseIn, "procurement.view")
-def get_purchase_history(db, sc: StoreContext, a: PurchaseIn) -> dict:  # type: ignore[no-untyped-def]
+def get_purchase_history(db, sc: StoreContext, a: PurchaseIn) -> dict:
     q = (
         select(GoodsReceivedNote, Supplier.name)
         .join(Supplier, Supplier.id == GoodsReceivedNote.supplier_id)
@@ -369,7 +374,7 @@ def get_purchase_history(db, sc: StoreContext, a: PurchaseIn) -> dict:  # type: 
     SupplierIn,
     "suppliers.view",
 )
-def get_supplier_comparison(db, sc: StoreContext, a: SupplierIn) -> dict:  # type: ignore[no-untyped-def]
+def get_supplier_comparison(db, sc: StoreContext, a: SupplierIn) -> dict:
     if a.product_name:
         p = _need_product(db, sc, a.product_name)
         if isinstance(p, dict):
@@ -392,7 +397,7 @@ def get_supplier_comparison(db, sc: StoreContext, a: SupplierIn) -> dict:  # typ
     ForecastIn,
     "forecasting.view",
 )
-def get_demand_forecast(db, sc: StoreContext, a: ForecastIn) -> dict:  # type: ignore[no-untyped-def]
+def get_demand_forecast(db, sc: StoreContext, a: ForecastIn) -> dict:
     run = pipeline.latest_run(db, sc.org_id, sc.store_id)
     if run is None:
         return {"error": "no_forecast", "message": "No forecast has been run yet for this store."}
@@ -439,13 +444,13 @@ def get_demand_forecast(db, sc: StoreContext, a: ForecastIn) -> dict:  # type: i
         names = {p.id: p.name for p in db.scalars(select(Product).where(Product.id.in_(list(demand) or [None])))}
         out["top_products"] = sorted(
             ({"name": names.get(k), "units": str(q2(v["qty"]))} for k, v in demand.items()),
-            key=lambda r: -Decimal(r["units"]),
+            key=lambda r: -Decimal(str(r["units"])),
         )[:15]
     return {**out, **_src("forecast run", label="estimate")}
 
 
 @tool("get_business_expenses", "Expenses for a period by category (fixed vs variable).", Period, "expenses.view")
-def get_business_expenses(db, sc: StoreContext, a: Period) -> dict:  # type: ignore[no-untyped-def]
+def get_business_expenses(db, sc: StoreContext, a: Period) -> dict:
     w = _window(sc, a, 30)
     exp = analytics.expenses_in_window(db, sc.org_id, [sc.store_id], w, exclude_input_tax=False)
     return {
@@ -461,7 +466,7 @@ def get_business_expenses(db, sc: StoreContext, a: Period) -> dict:  # type: ign
 @tool(
     "get_promotion_performance", "Promotions with observed bills, discount given and contribution.", Empty, "reports.sales"
 )
-def get_promotion_performance(db, sc: StoreContext, a: Empty) -> dict:  # type: ignore[no-untyped-def]
+def get_promotion_performance(db, sc: StoreContext, a: Empty) -> dict:
     out = []
     for p in db.scalars(
         select(Promotion).where(Promotion.org_id == sc.org_id).order_by(Promotion.created_at.desc()).limit(20)
@@ -500,7 +505,7 @@ def get_promotion_performance(db, sc: StoreContext, a: Empty) -> dict:  # type: 
     PurchaseRecIn,
     "procurement.view",
 )
-def generate_purchase_recommendation(db, sc: StoreContext, a: PurchaseRecIn) -> dict:  # type: ignore[no-untyped-def]
+def generate_purchase_recommendation(db, sc: StoreContext, a: PurchaseRecIn) -> dict:
     res = replenishment.suggest(db, sc.org_id, sc.store_id, budget=a.budget)
     run = pipeline.latest_run(db, sc.org_id, sc.store_id)
     items = [
@@ -545,7 +550,7 @@ def generate_purchase_recommendation(db, sc: StoreContext, a: PurchaseRecIn) -> 
     ReportIn,
     "reports.financial",
 )
-def generate_business_report(db, sc: StoreContext, a: ReportIn) -> dict:  # type: ignore[no-untyped-def]
+def generate_business_report(db, sc: StoreContext, a: ReportIn) -> dict:
     today = dt.datetime.now(ZoneInfo(_tz(sc))).date()
     if a.month:
         y, m = map(int, a.month.split("-"))
@@ -582,7 +587,7 @@ def generate_business_report(db, sc: StoreContext, a: ReportIn) -> dict:  # type
     PriceScenarioIn,
     "reports.financial",
 )
-def run_price_scenario(db, sc: StoreContext, a: PriceScenarioIn) -> dict:  # type: ignore[no-untyped-def]
+def run_price_scenario(db, sc: StoreContext, a: PriceScenarioIn) -> dict:
     p = _need_product(db, sc, a.product_name)
     if isinstance(p, dict):
         return p
@@ -597,7 +602,7 @@ def run_price_scenario(db, sc: StoreContext, a: PriceScenarioIn) -> dict:  # typ
     "recommendations.act",
     read_only=False,
 )
-def propose_action(db, sc: StoreContext, a: ProposeIn) -> dict:  # type: ignore[no-untyped-def]
+def propose_action(db, sc: StoreContext, a: ProposeIn) -> dict:
     if a.kind == "price_change":
         if not a.product_name or a.new_price is None:
             return {"error": "missing_fields", "message": "product_name and new_price are required"}
@@ -630,7 +635,7 @@ def propose_action(db, sc: StoreContext, a: ProposeIn) -> dict:  # type: ignore[
     else:
         from app.intelligence.engine import reorder_recs
 
-        recs = reorder_recs(db, sc.auth.org, sc.store)
+        recs = reorder_recs(db, sc.org, sc.store)
         rec = None
         for r in recs:
             r["source"] = "copilot"
@@ -647,7 +652,7 @@ def propose_action(db, sc: StoreContext, a: ProposeIn) -> dict:  # type: ignore[
     }
 
 
-def run_tool(db, sc: StoreContext, name: str, raw_input: dict) -> tuple[dict, str]:  # type: ignore[no-untyped-def]
+def run_tool(db, sc: StoreContext, name: str, raw_input: dict) -> tuple[dict, str]:
     """Returns (output, status) where status is ok | denied | invalid | error | unknown."""
     t = TOOLS.get(name)
     if t is None:

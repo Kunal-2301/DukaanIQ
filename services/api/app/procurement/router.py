@@ -24,7 +24,7 @@ class CancelIn(Schema):
     reason: str = Field(min_length=2, max_length=300)
 
 
-def _po_out(db, po: PurchaseOrder) -> s.POOut:  # type: ignore[no-untyped-def]
+def _po_out(db, po: PurchaseOrder) -> s.POOut:
     out = s.POOut.model_validate(po)
     sup = db.get(Supplier, po.supplier_id)
     out.supplier_name = sup.name if sup else None

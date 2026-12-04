@@ -251,7 +251,7 @@ def parse_rows(rows: list[list[Any]], method: str) -> Extraction:
         }
         if line["rate"] is None and line["qty"] and line["amount"]:
             q, a = parse_decimal(line["qty"]), parse_decimal(line["amount"])
-            if q:
+            if q and a is not None:
                 line["rate"] = dec_str((a / q).quantize(Decimal("0.0001")))
                 notes.append(f"Rate for '{line['description']}' derived from amount ÷ quantity.")
         n = len(data["lines"])

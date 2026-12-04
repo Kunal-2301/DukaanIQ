@@ -7,6 +7,7 @@ import datetime as dt
 import statistics
 import uuid
 from decimal import Decimal
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -39,7 +40,7 @@ def _alert(
     priority: int,
     fp: str,
     store: Store,
-    **kw: object,
+    **kw: Any,
 ) -> dict:
     return {
         "kind": kind,
@@ -56,7 +57,7 @@ def _alert(
         "priority": priority,
         "confidence": kw.pop("confidence", "medium"),
         "fingerprint": fp,
-        "valid_until": utcnow() + dt.timedelta(days=kw.pop("valid_days", 7)),
+        "valid_until": utcnow() + dt.timedelta(days=int(kw.pop("valid_days", 7))),
         **kw,
     }
 
@@ -248,9 +249,9 @@ def stock_discrepancies(db: Session, org: Organisation, store: Store, today: dt.
         _alert(
             "stock_discrepancy",
             f"{name}: stock short in {n} counts",
-            f"Physical counts found less stock than the system {n} times in 90 days (₹{q2(abs(Decimal(v)))} "
+            f"Physical counts found less stock than the system {n} times in 90 days (₹{q2(abs(Decimal(v or 0)))} "
             "total). Possible unrecorded wastage, wrong recipe quantities, or theft.",
-            {"product_id": str(pid), "counts": n, "variance_value": str(q2(Decimal(v)))},
+            {"product_id": str(pid), "counts": n, "variance_value": str(q2(Decimal(v or 0)))},
             "warning",
             65,
             f"stock_discrepancy:{pid}",
@@ -353,6 +354,8 @@ def supplier_delays(db: Session, org: Organisation, store: Store, today: dt.date
     ).all()
     late: dict = {}
     for sid, name, exp, rec in rows:
+        if exp is None:
+            continue
         delay = (rec.astimezone(ZoneInfo(org.timezone)).date() - exp).days
         if delay > 0:
             late.setdefault((sid, name), []).append(delay)

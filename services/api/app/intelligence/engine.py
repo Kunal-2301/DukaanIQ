@@ -165,7 +165,7 @@ def dq_recs(db: Session, org: Organisation, store: Store) -> tuple[list[dict], d
     return out, report
 
 
-def generate_all(db: Session, org_id, store_id) -> dict:  # type: ignore[no-untyped-def]
+def generate_all(db: Session, org_id, store_id) -> dict:
     org = db.get(Organisation, org_id)
     store = db.get(Store, store_id)
     assert org and store
@@ -173,7 +173,8 @@ def generate_all(db: Session, org_id, store_id) -> dict:  # type: ignore[no-unty
     data_source = "synthetic" if org.is_demo else "real"
     created: dict[str, int] = {}
     errors: dict[str, str] = {}
-    dq, report = [], None
+    dq: list[dict] = []
+    report = None
     try:
         dq, report = dq_recs(db, org, store)
     except Exception as e:

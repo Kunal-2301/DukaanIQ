@@ -33,7 +33,7 @@ DEFAULT_CATEGORIES = [
 
 
 @register_org_init_hook
-def _seed(db: Session, org: Organisation, store: Store, data) -> None:  # type: ignore[no-untyped-def]
+def _seed(db: Session, org: Organisation, store: Store, data) -> None:
     for code, name, beh in DEFAULT_CATEGORIES:
         db.add(ExpenseCategory(org_id=org.id, code=code, name=name, cost_behaviour=beh, is_system=True))
 

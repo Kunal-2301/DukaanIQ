@@ -193,7 +193,7 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
         },
         bill_number="",
     )
-    totals = defaultdict(lambda: ZERO)
+    totals: defaultdict[str, Decimal] = defaultdict(lambda: ZERO)
     for i, ln in enumerate(lines, start=1):
         lt = tax.compute_line(
             tctx,
@@ -651,7 +651,7 @@ def session_totals(db: Session, rs: RegisterSession, until: dt.datetime | None =
         db.scalar(select(func.count()).select_from(Sale).where(Sale.register_session_id == rs.id, Sale.status != "voided"))
         or 0
     )
-    cash_sales = Decimal(by_method.get("cash", {}).get("amount", "0"))
+    cash_sales = Decimal(str(by_method.get("cash", {}).get("amount", "0")))
     expected = q2(Decimal(rs.opening_float) + cash_sales - Decimal(cash_refunds) + mv.get("in", ZERO) - mv.get("out", ZERO))
     return {
         "by_method": by_method,

@@ -92,7 +92,7 @@ def licensing_deactivate(body: TokenIn, request: Request, db: DB) -> dict:
 @router.post("/licensing/releases/latest")
 def licensing_latest_release(body: dict[str, Any], db: DB) -> dict:
     token = body.get("token") if isinstance(body.get("token"), str) else None
-    channel = body.get("channel") if body.get("channel") in ("stable", "beta") else "stable"
+    channel = str(body["channel"]) if body.get("channel") in ("stable", "beta") else "stable"
     set_bypass(db, True)
     return licensing.latest_release(db, channel, token)
 

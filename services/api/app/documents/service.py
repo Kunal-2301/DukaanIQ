@@ -409,7 +409,8 @@ def normalise(db: Session, org_id: uuid.UUID, data: dict[str, Any], *, keep_ids:
     for ln in out["lines"]:
         desc = (ln.get("description") or "").strip()
         pid = str(ln["product_id"]) if keep_ids and ln.get("product_id") else None
-        how, score, cands = ("user", 100, []) if pid else (None, None, [])
+        cands: list[dict] = []
+        how, score = ("user", 100) if pid else (None, None)
         if pid is None and desc:
             if desc.lower() in aliases and aliases[desc.lower()] in by_id:
                 pid, how, score = aliases[desc.lower()], "previous_approval", 100
@@ -721,12 +722,19 @@ def approve(db: Session, sc: StoreContext, doc: DocumentUpload, body: ApproveIn)
             if not ln.get("product_id"):
                 continue
             p = db.get(Product, uuid.UUID(ln["product_id"]))
+            rate = _d(ln["rate"])
+            if p is None or rate is None:
+                raise ValidationFailed(
+                    "A line refers to a product that doesn't exist in this business, or has no rate",
+                    code="bad_line",
+                    details={"description": ln.get("description")},
+                )
             suppliers.record_price(
                 db,
                 sc.org_id,
                 sid,
                 p,
-                price=_d(ln["rate"]),
+                price=rate,
                 unit_code=ln.get("unit_code") or p.unit_code,
                 source="quotation",
                 source_ref=str(q.id),

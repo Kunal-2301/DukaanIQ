@@ -252,6 +252,36 @@ def test_pdf_with_ai_extraction_and_quotation_prices(shop, admin_engine):  # typ
         assert tuple(row) == ("document", 3000, 400)
 
 
+def test_quotation_line_pointing_at_another_business_product_is_refused(shop, client):  # type: ignore[no-untyped-def]
+    """A corrected line may carry any product id. One from another business is dropped at correction (the line becomes
+    unmatched), approval records no price for it, and nothing reaches the other business."""
+    api, sup = shop["api"], shop["sup"]
+    other = make_business(client, "kirana", gst_status="unregistered")
+    foreign = other.post("/products", {"name": "Foreign tea", "selling_price": "10", "sku": "FT-1"}, expected=201)
+    result = {
+        "is_supplier_document": True,
+        "supplier_name": sup["name"],
+        "invoice_no": "Q-77",
+        "invoice_date": day().isoformat(),
+        "total": "430",
+        "lines": [{"description": "Sugar (loose)", "qty": "10", "unit": "kg", "rate": "43", "amount": "430"}],
+    }
+    set_provider_override(FakeExtractor(result))
+    doc = upload(api, "q77.pdf", _pdf(["Quotation Q-77"]), "application/pdf", doc_type="quotation")
+    data = {k: v for k, v in doc["extracted"].items() if k in service_fields()}
+    data["lines"][0]["product_id"] = foreign["id"]
+    corrected = api.put(f"/documents/{doc['id']}", data)
+    assert corrected["extracted"]["lines"][0]["product_id"] is None
+    assert api.post(f"/documents/{doc['id']}/approve", {})["prices_recorded"] == 0
+    assert other.get("/suppliers/prices", params={"product_id": foreign["id"]}) == []
+
+
+def service_fields() -> set[str]:
+    from app.documents.service import DocData
+
+    return set(DocData.model_fields)
+
+
 def test_permissions_and_tenancy(shop, client):  # type: ignore[no-untyped-def]
     api, sup = shop["api"], shop["sup"]
     doc = upload(api, "p.csv", invoice_csv(sup["name"], "INV-4001"))

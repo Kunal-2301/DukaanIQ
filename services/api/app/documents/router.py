@@ -27,7 +27,7 @@ def _tz(sc: StoreContext) -> str:
     return sc.auth.org.timezone if sc.auth.org else "Asia/Kolkata"
 
 
-def _dispatch(db, sc: StoreContext, doc: DocumentUpload, wait: bool) -> None:  # type: ignore[no-untyped-def]
+def _dispatch(db, sc: StoreContext, doc: DocumentUpload, wait: bool) -> None:
     if wait or get_settings().jobs_inline:
         service.process(db, sc.org_id, doc.id, user_id=sc.auth.user_id, tz=_tz(sc))
         db.commit()

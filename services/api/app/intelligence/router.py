@@ -49,7 +49,7 @@ def _run(r: ForecastRun) -> dict:
     }
 
 
-def _get_run(db, sc: StoreContext, run_id: uuid.UUID) -> ForecastRun:  # type: ignore[no-untyped-def]
+def _get_run(db, sc: StoreContext, run_id: uuid.UUID) -> ForecastRun:
     r = db.scalar(
         select(ForecastRun).where(
             ForecastRun.id == run_id, ForecastRun.org_id == sc.org_id, ForecastRun.store_id == sc.store_id
@@ -63,12 +63,12 @@ def _get_run(db, sc: StoreContext, run_id: uuid.UUID) -> ForecastRun:  # type: i
 # ------------------------------------------------------------------------------------------ data quality
 @router.get("/data-quality")
 def dq_report(sc: AView, db: DB, days: Annotated[int, Query(ge=7, le=365)] = 90) -> dict:
-    return data_quality.run_checks(db, sc.store, tz=sc.auth.org.timezone, days=days, persist=False)
+    return data_quality.run_checks(db, sc.store, tz=sc.org.timezone, days=days, persist=False)
 
 
 @router.post("/data-quality/run")
 def dq_run(sc: AView, db: DB) -> dict:
-    out = data_quality.run_checks(db, sc.store, tz=sc.auth.org.timezone)
+    out = data_quality.run_checks(db, sc.store, tz=sc.org.timezone)
     db.commit()
     return out
 
@@ -82,7 +82,7 @@ class ForecastIn(Schema):
 @router.post("/forecasts", status_code=202)
 def run_forecast(data: ForecastIn, sc: FRun, db: DB) -> dict:
     entitlements.require_feature(db, sc.org_id, "forecasting")
-    run = pipeline.queue_run(db, sc.auth.org, sc.store, horizon=data.horizon_days)
+    run = pipeline.queue_run(db, sc.org, sc.store, horizon=data.horizon_days)
     db.commit()
     settings = get_settings()
     if data.wait or settings.jobs_inline:
@@ -211,7 +211,7 @@ def hourly(run_id: uuid.UUID, sc: FView, db: DB, day: dt.date) -> dict:
     pred = next((p for p in pipeline.predictions(db, run, "net_sales") if p.forecast_date == day), None)
     if pred is None:
         raise NotFound("No forecast for that date")
-    tz = sc.auth.org.timezone
+    tz = sc.org.timezone
     hist = pipeline.load_hourly(db, sc.store, run.origin_date - dt.timedelta(days=55), run.origin_date, tz)
     from app.intelligence.forecasting import hourly_profile
 
@@ -309,7 +309,7 @@ def basket_rules(
     min_support: Annotated[float, Query(gt=0, le=1)] = 0.01,
     min_count: Annotated[int, Query(ge=2)] = 5,
 ) -> dict:
-    return basket.analyse(db, sc.org_id, sc.store_id, sc.auth.org.timezone, days, min_support, min_count, persist=False)
+    return basket.analyse(db, sc.org_id, sc.store_id, sc.org.timezone, days, min_support, min_count, persist=False)
 
 
 @router.get("/replenishment")

@@ -58,14 +58,14 @@ class Window:
         return Window(self.start - dt.timedelta(days=self.days), self.start - dt.timedelta(days=1), self.tz)
 
 
-def _sale_filter(org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, w: Window):  # type: ignore[no-untyped-def]
+def _sale_filter(org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, w: Window):
     conds = [Sale.org_id == org_id, Sale.sold_at >= w.start_ts, Sale.sold_at < w.end_ts, Sale.status != "voided"]
     if store_ids:
         conds.append(Sale.store_id.in_(store_ids))
     return and_(*conds)
 
 
-def _local(col, tz: str):  # type: ignore[no-untyped-def]
+def _local(col, tz: str):
     return func.timezone(tz, col)
 
 
@@ -261,7 +261,7 @@ def sales_series(
     return [_series_row(k.isoformat(), r) for k, r in data.items()]
 
 
-def _series_row(label: str, r) -> dict:  # type: ignore[no-untyped-def]
+def _series_row(label: str, r) -> dict:
     if r is None:
         return {
             "bucket": label,
@@ -364,7 +364,7 @@ def product_performance(
                 "cost_missing": cost == 0 and net > 0,
             }
         )
-    out.sort(key=lambda r: -Decimal(r["gross_profit"]))
+    out.sort(key=lambda r: -Decimal(str(r["gross_profit"])))
     return out[:limit]
 
 
@@ -506,7 +506,8 @@ def customer_analytics(db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID
         "new_customers": new,
         "avg_visits_per_customer": str(q2(Decimal(sum(c for _, c, _ in tagged)) / customers)) if customers else None,
         "top_customers": [
-            {"customer_id": str(cid), "name": names.get(cid), "bills": c, "spent": str(q2(a))} for cid, c, a in top
+            {"customer_id": str(cid), "name": names.get(cid) if cid else None, "bills": c, "spent": str(q2(a))}
+            for cid, c, a in top
         ],
         "note": "Only bills where a customer was recorded are included; most walk-in bills are anonymous.",
     }
@@ -534,8 +535,10 @@ def discount_analysis(db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID]
     ).all()
     from app.identity.models import User
 
-    cashier_ids = [r[0] for r in by_cashier if r[0]] or [None]
-    names = {u.id: u.full_name for u in db.scalars(select(User).where(User.id.in_(cashier_ids)))}
+    cashier_ids = [r[0] for r in by_cashier if r[0]]
+    names: dict[uuid.UUID | None, str] = {
+        u.id: u.full_name for u in db.scalars(select(User).where(User.id.in_(cashier_ids)))
+    }
     by_product = db.execute(
         select(SaleItem.name, func.sum(SaleItem.discount_amount), func.count())
         .join(Sale, Sale.id == SaleItem.sale_id)

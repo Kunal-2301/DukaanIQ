@@ -309,7 +309,7 @@ def measure_outcomes(db: Session, org_id: uuid.UUID, min_days: int = 14) -> int:
     ):
         if r.outcome.get("measured"):
             continue
-        applied = dt.date.fromisoformat(r.applied_ref.get("applied_on", r.acted_at.date().isoformat()))
+        applied = dt.date.fromisoformat(r.applied_ref.get("applied_on", (r.acted_at or r.created_at).date().isoformat()))
         if (utcnow().date() - applied).days < min_days:
             continue
         pid = uuid.UUID(r.applied_ref["product_id"])

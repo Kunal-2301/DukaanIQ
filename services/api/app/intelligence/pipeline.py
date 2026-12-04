@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 HISTORY_DAYS = 365
 
 
-def _local_day(col, tz: str):  # type: ignore[no-untyped-def]
+def _local_day(col, tz: str):
     return func.date(func.timezone(tz, col))
 
 
@@ -421,7 +421,7 @@ def _persist_models(db: Session, run: ForecastRun, scope_prefix: str, res: fc.Fo
         _log_mlflow(settings, run, scope, sel, m, res.importances.get(bucket, {}))
 
 
-def _log_mlflow(settings, run: ForecastRun, scope: str, algo: str, m: dict, importances: dict) -> None:  # type: ignore[no-untyped-def]
+def _log_mlflow(settings, run: ForecastRun, scope: str, algo: str, m: dict, importances: dict) -> None:
     if not settings.mlflow_tracking_uri:
         return
     try:

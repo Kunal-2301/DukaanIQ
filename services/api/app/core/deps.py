@@ -65,6 +65,18 @@ class AuthContext:
             raise Forbidden("Select a business first", code="no_org_context")
         return self.org_id
 
+    @property
+    def tenant_id(self) -> uuid.UUID:
+        """The current organisation id; only for org-scoped routes (raises if no business is selected)."""
+        return self.require_org()
+
+    @property
+    def tenant(self) -> Organisation:
+        """The current organisation; only for org-scoped routes (raises if no business is selected)."""
+        if self.org is None:
+            raise Forbidden("Select a business first", code="no_org_context")
+        return self.org
+
     def limit_decimal(self, key: str) -> Decimal | None:
         v = self.limits.get(key)
         return Decimal(str(v)) if v not in (None, "") else None
@@ -165,6 +177,10 @@ class StoreContext:
     @property
     def store_id(self) -> uuid.UUID:
         return self.store.id
+
+    @property
+    def org(self) -> Organisation:
+        return self.auth.tenant
 
 
 def get_store_ctx(

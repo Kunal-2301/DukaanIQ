@@ -71,7 +71,7 @@ def update_category(db: Session, org_id: uuid.UUID, cid: uuid.UUID, data: s.Cate
 
 
 @register_org_init_hook
-def _seed_categories(db: Session, org: Organisation, store: Store, data) -> None:  # type: ignore[no-untyped-def]
+def _seed_categories(db: Session, org: Organisation, store: Store, data) -> None:
     for i, name in enumerate(VERTICALS[org.business_type]["default_categories"]):
         db.add(Category(org_id=org.id, name=name, sort_order=i))
 
@@ -312,8 +312,8 @@ def attach_stock(db: Session, products: list[Product], store_id: uuid.UUID | Non
     for p in products:
         o = s.ProductOut.model_validate(p)
         if p.track_inventory and store_id:
-            lvl = levels.get(p.id)
-            o.stock_qty = lvl.qty_on_hand if lvl else Decimal("0")
+            found = levels.get(p.id)
+            o.stock_qty = found.qty_on_hand if found else Decimal("0")
             o.avg_cost = lvl.avg_cost if lvl else None
         out.append(o)
     return out

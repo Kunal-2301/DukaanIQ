@@ -3,7 +3,7 @@
 import datetime as dt
 import uuid
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
@@ -66,7 +66,7 @@ def download(
     w = fy_window(ctx, fy) if fy else window(ctx, start, end)
     ids = scope(db, ctx, store_id)
     rep = build(kind, ctx, db, w, ids)
-    rep.subtitle = f"{ctx.org.name} · {w.start.isoformat()} to {w.end.isoformat()} ({w.tz})"
+    rep.subtitle = f"{ctx.tenant.name} · {w.start.isoformat()} to {w.end.isoformat()} ({w.tz})"
     body = render(rep, fmt)
     audit.record(
         db,
@@ -80,8 +80,8 @@ def download(
     return Response(body, media_type=MEDIA[fmt], headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
-def build(kind: str, ctx: AuthContext, db, w: an.Window, ids: list[uuid.UUID] | None) -> Report:  # type: ignore[no-untyped-def]
-    org = ctx.org_id
+def build(kind: str, ctx: AuthContext, db, w: an.Window, ids: list[uuid.UUID] | None) -> Report:
+    org = ctx.tenant_id
     fin = ctx.has("reports.financial")
     if kind.startswith("sales-"):
         gran = {"sales-daily": "day", "sales-weekly": "week", "sales-monthly": "month"}[kind]
@@ -206,7 +206,7 @@ def build(kind: str, ctx: AuthContext, db, w: an.Window, ids: list[uuid.UUID] | 
             ],
         )
     if kind == "wastage":
-        q = (
+        q: Any = (
             select(WastageRecord, Product.name)
             .join(Product, Product.id == WastageRecord.product_id)
             .where(
@@ -302,14 +302,14 @@ def build(kind: str, ctx: AuthContext, db, w: an.Window, ids: list[uuid.UUID] | 
         for offers in by_product.values():
             best = min(Decimal(o[0].price_per_stock_unit) for o in offers)
             for sp, sname, pname, unit in sorted(offers, key=lambda o: o[0].price_per_stock_unit):
-                p = Decimal(sp.price_per_stock_unit)
+                price = Decimal(sp.price_per_stock_unit)
                 rows.append(
                     {
                         "product": pname,
                         "supplier": sname,
-                        "price": str(q2(p)),
+                        "price": str(q2(price)),
                         "unit": unit,
-                        "vs_best_pct": str(q2((p - best) / best * 100)) if best else None,
+                        "vs_best_pct": str(q2((price - best) / best * 100)) if best else None,
                         "observed_on": sp.observed_on.isoformat(),
                         "source": sp.source,
                         "stale": (dt.date.today() - sp.observed_on).days > 60,
@@ -380,7 +380,7 @@ def build(kind: str, ctx: AuthContext, db, w: an.Window, ids: list[uuid.UUID] | 
     raise Forbidden("Report not available")  # pragma: no cover
 
 
-def _tz(w: an.Window):  # type: ignore[no-untyped-def]
+def _tz(w: an.Window):
     from zoneinfo import ZoneInfo
 
     return ZoneInfo(w.tz)

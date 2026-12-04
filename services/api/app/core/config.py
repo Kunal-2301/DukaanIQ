@@ -10,7 +10,10 @@ from typing import Any, Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_ENV_FILES = (Path(__file__).resolve().parents[4] / ".env", ".env")
+# Repo-root .env (development checkout: services/api/app/core/config.py -> repo root), then ./.env. In containers the
+# path is shallower and configuration comes from the environment.
+_PARENTS = Path(__file__).resolve().parents
+_ENV_FILES: tuple[str | Path, ...] = ((_PARENTS[4] / ".env",) if len(_PARENTS) > 4 else ()) + (".env",)
 
 
 class Settings(BaseSettings):

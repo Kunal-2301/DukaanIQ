@@ -63,7 +63,7 @@ class RateIn(Schema):
     notes: str | None = None
 
 
-def _out(cfg) -> TaxConfigOut:  # type: ignore[no-untyped-def]
+def _out(cfg) -> TaxConfigOut:
     doc = service.DOC_TYPE[cfg.gst_status]
     guidance = {
         "unregistered": [

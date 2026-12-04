@@ -36,7 +36,7 @@ class PageParams:
         self.limit, self.offset, self.sort, self.q = limit, offset, sort, q
 
 
-def apply_sort(query, model, sort: str | None, allowed: set[str], default):  # type: ignore[no-untyped-def]
+def apply_sort(query, model, sort: str | None, allowed: set[str], default):
     if sort:
         desc = sort.startswith("-")
         name = sort.lstrip("-")

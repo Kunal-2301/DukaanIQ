@@ -312,7 +312,9 @@ class LangChainProvider:
             runnable = self.chat.with_structured_output(named, method="json_schema", include_raw=True)
         except Exception as e:
             raise map_error(e, self.name, self.model) from e
-        out = self._invoke(runnable, [SystemMessage(content=system), HumanMessage(content=content_blocks)])
+        out = self._invoke(
+            runnable, [SystemMessage(content=system), HumanMessage(content=list[str | dict[Any, Any]](content_blocks))]
+        )
         raw = out.get("raw")
         stop = stop_of(raw) if raw is not None else "end_turn"
         if stop == "refusal":

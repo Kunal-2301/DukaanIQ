@@ -76,8 +76,9 @@ def _merge(snapshot: dict, addons: list, limit_overrides: dict, feature_override
     features: dict[str, Any] = dict(snapshot.get("features", {}))
     for a in addons or []:
         for k, n in (a.get("limits_add") or {}).items():
-            if k in limits and limits[k] is not None:
-                limits[k] = int(limits[k]) + int(n)
+            cur = limits.get(k)
+            if k in limits and cur is not None:
+                limits[k] = int(cur) + int(n)
         features.update(a.get("features") or {})
     for k, v in (limit_overrides or {}).items():
         if k in LIMIT_KEYS:

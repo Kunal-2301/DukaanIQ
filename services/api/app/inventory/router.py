@@ -78,7 +78,7 @@ class TransferIn(Schema):
     notes: str | None = None
 
 
-def _mv(m) -> dict:  # type: ignore[no-untyped-def]
+def _mv(m) -> dict:
     return {
         "id": str(m.id),
         "product_id": str(m.product_id),

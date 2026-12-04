@@ -86,7 +86,16 @@ def install_observability(app: FastAPI, settings: Settings) -> None:
         import sentry_sdk
 
         sentry_sdk.init(
-            dsn=settings.sentry_dsn, environment=settings.environment, send_default_pii=False, traces_sample_rate=0.05
+            dsn=settings.sentry_dsn,
+            environment=settings.environment,
+            traces_sample_rate=0.05,
+            # sentry-sdk 3: no user info, request bodies, SQL parameters or local variables (may hold business data)
+            data_collection={
+                "user_info": False,
+                "http_bodies": [],
+                "database_query_data": False,
+                "stack_frame_variables": False,
+            },
         )
 
     if settings.otel_exporter_otlp_endpoint:

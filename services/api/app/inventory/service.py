@@ -16,6 +16,7 @@ import datetime as dt
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -205,7 +206,7 @@ def consume(
     qty = q4(qty)
     if qty <= 0:
         raise ValidationFailed("Quantity must be positive")
-    kw = dict(
+    kw: dict[str, Any] = dict(
         org_id=org_id,
         store_id=store_id,
         product=product,
@@ -247,7 +248,7 @@ def rebuild_stock_level(db: Session, store_id: uuid.UUID, product_id: uuid.UUID)
         )
     )
     lvl = db.scalar(select(StockLevel).where(StockLevel.store_id == store_id, StockLevel.product_id == product_id))
-    return Decimal(total), Decimal(lvl.qty_on_hand if lvl else 0)
+    return Decimal(total or 0), Decimal(lvl.qty_on_hand if lvl else 0)
 
 
 # ---------------------------------------------------------------- operations
@@ -727,4 +728,4 @@ def movements(
     rows = db.execute(
         q.order_by(StockMovement.occurred_at.desc(), StockMovement.id.desc()).limit(limit).offset(offset)
     ).all()
-    return rows, total
+    return list(rows), total

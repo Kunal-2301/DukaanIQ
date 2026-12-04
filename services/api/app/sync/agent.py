@@ -172,14 +172,16 @@ class SyncAgent:
         if head is None or head[1] > utcnow():
             return []  # empty, or the head of the queue is backing off (keeps events in order)
         # whole local transactions only: the txids among the oldest `batch` events, with all of their events
-        return s.execute(
-            text(
-                "SELECT seq, event_id, txid, table_name, op, pk::text, row_data::text, old_data::text, attempts "
-                "FROM sync_outbox WHERE status = 'pending' AND txid IN (SELECT txid FROM (SELECT txid FROM sync_outbox "
-                "WHERE status = 'pending' ORDER BY seq LIMIT :n) h) ORDER BY seq"
-            ),
-            {"n": self.batch},
-        ).all()
+        return list(
+            s.execute(
+                text(
+                    "SELECT seq, event_id, txid, table_name, op, pk::text, row_data::text, old_data::text, attempts "
+                    "FROM sync_outbox WHERE status = 'pending' AND txid IN (SELECT txid FROM (SELECT txid FROM sync_outbox "
+                    "WHERE status = 'pending' ORDER BY seq LIMIT :n) h) ORDER BY seq"
+                ),
+                {"n": self.batch},
+            ).all()
+        )
 
     def push_once(self) -> dict:
         with self._session() as s:

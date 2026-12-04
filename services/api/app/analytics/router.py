@@ -21,10 +21,10 @@ CustView = Annotated[AuthContext, Depends(require_perm("customers.view"))]
 MAX_DAYS = 3 * 366
 
 
-def scope(db, ctx: AuthContext, store_id: uuid.UUID | None) -> list[uuid.UUID] | None:  # type: ignore[no-untyped-def]
+def scope(db, ctx: AuthContext, store_id: uuid.UUID | None) -> list[uuid.UUID] | None:
     """Stores the caller may see. None = whole organisation (unrestricted user, no filter requested)."""
     if store_id:
-        if not db.scalar(select(Store.id).where(Store.id == store_id, Store.org_id == ctx.org_id)):
+        if not db.scalar(select(Store.id).where(Store.id == store_id, Store.org_id == ctx.tenant_id)):
             raise NotFound("Store not found")
         if not ctx.store_allowed(store_id):
             raise Forbidden("You do not have access to this store")
@@ -34,14 +34,14 @@ def scope(db, ctx: AuthContext, store_id: uuid.UUID | None) -> list[uuid.UUID] |
     return None
 
 
-def all_store_ids(db, ctx: AuthContext, ids: list[uuid.UUID] | None) -> list[uuid.UUID]:  # type: ignore[no-untyped-def]
+def all_store_ids(db, ctx: AuthContext, ids: list[uuid.UUID] | None) -> list[uuid.UUID]:
     if ids is not None:
         return ids
-    return list(db.scalars(select(Store.id).where(Store.org_id == ctx.org_id)))
+    return list(db.scalars(select(Store.id).where(Store.org_id == ctx.tenant_id)))
 
 
 def window(ctx: AuthContext, start: dt.date | None, end: dt.date | None, default_days: int = 30) -> service.Window:
-    tz = ctx.org.timezone if ctx.org else "Asia/Kolkata"
+    tz = ctx.tenant.timezone if ctx.tenant else "Asia/Kolkata"
     today = dt.datetime.now(ZoneInfo(tz)).date()
     end = end or today
     start = start or end - dt.timedelta(days=default_days - 1)
@@ -53,10 +53,10 @@ def window(ctx: AuthContext, start: dt.date | None, end: dt.date | None, default
 
 
 def fy_window(ctx: AuthContext, fy_start_year: int) -> service.Window:
-    m = ctx.org.financial_year_start_month if ctx.org else 4
+    m = ctx.tenant.financial_year_start_month if ctx.tenant else 4
     start = dt.date(fy_start_year, m, 1)
     end = dt.date(fy_start_year + 1, m, 1) - dt.timedelta(days=1)
-    return service.Window(start, end, ctx.org.timezone if ctx.org else "Asia/Kolkata")
+    return service.Window(start, end, ctx.tenant.timezone if ctx.tenant else "Asia/Kolkata")
 
 
 Start = Annotated[dt.date | None, Query()]
@@ -65,7 +65,7 @@ End = Annotated[dt.date | None, Query()]
 
 @router.get("/overview")
 def overview(ctx: SalesRep, db: DB, store_id: uuid.UUID | None = None, on: dt.date | None = None) -> dict:
-    out = service.overview(db, ctx.org_id, scope(db, ctx, store_id), ctx.org.timezone, today=on)
+    out = service.overview(db, ctx.tenant_id, scope(db, ctx, store_id), ctx.tenant.timezone, today=on)
     if not ctx.has("reports.financial"):
         for k in (
             "today",
@@ -94,9 +94,9 @@ def pnl(
 ) -> dict:
     w = fy_window(ctx, fy) if fy else window(ctx, start, end)
     ids = scope(db, ctx, store_id)
-    cur = service.pnl(db, ctx.org_id, ids, w)
+    cur = service.pnl(db, ctx.tenant_id, ids, w)
     if compare:
-        prev = service.pnl(db, ctx.org_id, ids, w.previous())
+        prev = service.pnl(db, ctx.tenant_id, ids, w.previous())
         cur["previous_period"] = {
             k: prev[k]
             for k in ("period", "net_sales", "gross_profit", "contribution_margin", "net_operating_profit", "bills")
@@ -120,7 +120,7 @@ def sales_series(
     w = window(ctx, start, end)
     if granularity == "hour" and w.days > 62:
         raise ValidationFailed("Hourly series is limited to 62 days")
-    rows = service.sales_series(db, ctx.org_id, scope(db, ctx, store_id), w, granularity)
+    rows = service.sales_series(db, ctx.tenant_id, scope(db, ctx, store_id), w, granularity)
     if not ctx.has("reports.financial"):
         for r in rows:
             r.pop("cogs"), r.pop("gross_profit")
@@ -133,7 +133,7 @@ def hourly_pattern(ctx: SalesRep, db: DB, start: Start = None, end: End = None, 
     return {
         "start": w.start.isoformat(),
         "end": w.end.isoformat(),
-        "items": service.hourly_pattern(db, ctx.org_id, scope(db, ctx, store_id), w),
+        "items": service.hourly_pattern(db, ctx.tenant_id, scope(db, ctx, store_id), w),
         "note": "Average per week over the selected range; weekday 0 = Monday.",
     }
 
@@ -142,7 +142,7 @@ def hourly_pattern(ctx: SalesRep, db: DB, start: Start = None, end: End = None, 
 def payments(ctx: SalesRep, db: DB, start: Start = None, end: End = None, store_id: uuid.UUID | None = None) -> dict:
     w = window(ctx, start, end)
     return {
-        "items": service.payment_breakdown(db, ctx.org_id, scope(db, ctx, store_id), w),
+        "items": service.payment_breakdown(db, ctx.tenant_id, scope(db, ctx, store_id), w),
         "note": "UPI shown as 'recorded' was entered by the cashier and has not been verified against a bank "
         "statement or payment gateway.",
     }
@@ -150,12 +150,12 @@ def payments(ctx: SalesRep, db: DB, start: Start = None, end: End = None, store_
 
 @router.get("/sales/discounts")
 def discounts(ctx: SalesRep, db: DB, start: Start = None, end: End = None, store_id: uuid.UUID | None = None) -> dict:
-    return service.discount_analysis(db, ctx.org_id, scope(db, ctx, store_id), window(ctx, start, end))
+    return service.discount_analysis(db, ctx.tenant_id, scope(db, ctx, store_id), window(ctx, start, end))
 
 
 @router.get("/sales/returns")
 def returns(ctx: SalesRep, db: DB, start: Start = None, end: End = None, store_id: uuid.UUID | None = None) -> dict:
-    return service.returns_and_cancellations(db, ctx.org_id, scope(db, ctx, store_id), window(ctx, start, end))
+    return service.returns_and_cancellations(db, ctx.tenant_id, scope(db, ctx, store_id), window(ctx, start, end))
 
 
 @router.get("/products")
@@ -171,7 +171,7 @@ def products(
     return {
         "start": w.start.isoformat(),
         "end": w.end.isoformat(),
-        "items": service.product_performance(db, ctx.org_id, scope(db, ctx, store_id), w, limit),
+        "items": service.product_performance(db, ctx.tenant_id, scope(db, ctx, store_id), w, limit),
         "note": "Returns are netted against the sale they came from. 'cost_missing' means no purchase cost was "
         "recorded, so margin is overstated.",
     }
@@ -179,24 +179,24 @@ def products(
 
 @router.get("/categories")
 def categories(ctx: FinRep, db: DB, start: Start = None, end: End = None, store_id: uuid.UUID | None = None) -> dict:
-    return {"items": service.category_performance(db, ctx.org_id, scope(db, ctx, store_id), window(ctx, start, end))}
+    return {"items": service.category_performance(db, ctx.tenant_id, scope(db, ctx, store_id), window(ctx, start, end))}
 
 
 @router.get("/inventory")
 def inventory(ctx: InvView, db: DB, start: Start = None, end: End = None, store_id: uuid.UUID | None = None) -> dict:
     ids = all_store_ids(db, ctx, scope(db, ctx, store_id))
-    return service.inventory_analytics(db, ctx.org_id, ids, window(ctx, start, end))
+    return service.inventory_analytics(db, ctx.tenant_id, ids, window(ctx, start, end))
 
 
 @router.get("/customers")
 def customers(ctx: CustView, db: DB, start: Start = None, end: End = None, store_id: uuid.UUID | None = None) -> dict:
     ids = scope(db, ctx, store_id)
     w = window(ctx, start, end)
-    out = service.customer_analytics(db, ctx.org_id, ids, w)
-    out["retention"] = service.retention(db, ctx.org_id, ids, window(ctx, None, end, default_days=365))
+    out = service.customer_analytics(db, ctx.tenant_id, ids, w)
+    out["retention"] = service.retention(db, ctx.tenant_id, ids, window(ctx, None, end, default_days=365))
     return out
 
 
 @router.get("/purchase-costs")
 def purchase_costs(ctx: FinRep, db: DB, days: Annotated[int, Query(ge=7, le=365)] = 60) -> dict:
-    return {"items": suppliers.price_increases(db, ctx.org_id, days=days)}
+    return {"items": suppliers.price_increases(db, ctx.tenant_id, days=days)}

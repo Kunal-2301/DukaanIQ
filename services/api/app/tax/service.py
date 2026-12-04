@@ -93,6 +93,7 @@ def resolve_rate(db: Session, org_id: uuid.UUID, code: str | None, on: dt.date) 
             or_(TaxRate.effective_to.is_(None), TaxRate.effective_to >= on),
         )
     ).all()
+    rows = list(rows)
     if not rows:
         return None
     rows.sort(key=lambda r: (r.org_id is not None, r.effective_from), reverse=True)
@@ -183,7 +184,7 @@ def compute_line(
 
 
 @register_org_init_hook
-def _init_tax(db: Session, org: Organisation, store: Store, data) -> None:  # type: ignore[no-untyped-def]
+def _init_tax(db: Session, org: Organisation, store: Store, data) -> None:
     db.add(
         TaxConfiguration(
             org_id=org.id,

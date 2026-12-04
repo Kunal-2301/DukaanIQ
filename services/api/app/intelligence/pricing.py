@@ -55,13 +55,17 @@ def net_price(db: Session, org_id: uuid.UUID, product: Product, price: Decimal) 
 
 def daily_history(db: Session, store_id: uuid.UUID, product_id: uuid.UUID, days: int = 365) -> list[tuple]:
     since = utcnow() - dt.timedelta(days=days)
-    return db.execute(
-        select(func.date(Sale.sold_at), func.sum(SaleItem.qty), func.sum(SaleItem.qty * SaleItem.unit_price))
-        .join(Sale, Sale.id == SaleItem.sale_id)
-        .where(Sale.store_id == store_id, Sale.status != "voided", Sale.sold_at >= since, SaleItem.product_id == product_id)
-        .group_by(func.date(Sale.sold_at))
-        .order_by(func.date(Sale.sold_at))
-    ).all()
+    return list(
+        db.execute(
+            select(func.date(Sale.sold_at), func.sum(SaleItem.qty), func.sum(SaleItem.qty * SaleItem.unit_price))
+            .join(Sale, Sale.id == SaleItem.sale_id)
+            .where(
+                Sale.store_id == store_id, Sale.status != "voided", Sale.sold_at >= since, SaleItem.product_id == product_id
+            )
+            .group_by(func.date(Sale.sold_at))
+            .order_by(func.date(Sale.sold_at))
+        ).tuples()
+    )
 
 
 def estimate_elasticity(rows: list[tuple]) -> dict:
