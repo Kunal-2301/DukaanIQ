@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     s3_secret_access_key: str = ""
     s3_region: str = "ap-south-1"
     max_upload_mb: int = 15
+    max_request_mb: int = 4  # any other request body (JSON); uploads and sync pushes have their own limits
+    sync_max_push_mb: int = 64  # one sync push from a local server (the agent halves its batch on 413)
 
     # AI assistant + document AI, through LangChain. "none" = deterministic rule-based assistant (no AI model).
     # Otherwise any LangChain provider id: anthropic | openai | google_genai | google_vertexai | azure_openai |
@@ -164,8 +166,8 @@ def export_credentials(
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()
-    if s.is_production and s.jwt_secret.startswith("change-me"):
-        raise RuntimeError("JWT_SECRET must be set to a strong secret in production")
+    if s.is_production and (s.jwt_secret.startswith("change-me") or len(s.jwt_secret) < 32):
+        raise RuntimeError("JWT_SECRET must be set to a strong secret (32+ characters) in production")
     if s.environment != "test":  # the test suite never sees real keys
         export_credentials()
     return s

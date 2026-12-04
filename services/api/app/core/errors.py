@@ -7,7 +7,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = structlog.get_logger(__name__)
@@ -87,6 +87,10 @@ def install_error_handlers(app: FastAPI) -> None:
             return JSONResponse(
                 status_code=403, content=_body("managed_centrally", "This setting is managed in the cloud dashboard")
             )
+        if isinstance(exc, DataError):
+            # The database refused a value (NUL character, number out of range...): the input's fault, not ours.
+            log.warning("database_rejected_value", error_class=type(exc.orig).__name__)
+            return JSONResponse(status_code=422, content=_body("invalid_value", "A value in the request is not valid"))
         log.error("database_error", error_class=type(exc.orig).__name__)
         return JSONResponse(status_code=500, content=_body("internal_error", "Something went wrong"))
 

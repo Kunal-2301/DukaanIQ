@@ -491,11 +491,8 @@ def purchase_return(db: Session, ctx: AuthContext, store: Store, data: s.Purchas
 def create_requisition(db: Session, ctx: AuthContext, store: Store, data: s.RequisitionIn) -> PurchaseRequisition:
     req = PurchaseRequisition(org_id=store.org_id, store_id=store.id, notes=data.notes, requested_by=ctx.user_id)
     for it in data.items:
-        p = _product(db, store.org_id, uuid.UUID(str(it["product_id"])))
-        qty = Decimal(str(it["qty"]))
-        if qty <= 0:
-            raise ValidationFailed("Quantity must be positive")
-        req.items.append(PurchaseRequisitionItem(org_id=store.org_id, product_id=p.id, qty=q4(qty), note=it.get("note")))
+        p = _product(db, store.org_id, it.product_id)
+        req.items.append(PurchaseRequisitionItem(org_id=store.org_id, product_id=p.id, qty=q4(it.qty), note=it.note))
     db.add(req)
     db.flush()
     return req

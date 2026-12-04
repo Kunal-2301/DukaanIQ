@@ -41,8 +41,15 @@ def backoff_seconds(attempts: int, *, base: float = 2.0, cap: float = 300.0) -> 
     return min(cap, base * (2 ** max(0, attempts - 1))) * random.uniform(0.8, 1.2)  # jitter
 
 
+DEFAULT_BATCH = 200  # outbox events per push (whole local transactions)
+
+
 class CloudUnavailable(Exception):
     pass
+
+
+class PayloadTooLarge(CloudUnavailable):
+    """The cloud refused the push as too large (413): the agent retries with a smaller batch."""
 
 
 @dataclass
@@ -53,7 +60,7 @@ class SyncAgent:
     secret: str
     org_id: uuid.UUID | None = None
     base_url: str = ""
-    batch: int = 200
+    batch: int = DEFAULT_BATCH
     app_version: str = "0.1.0"
     last_error: str | None = None
     stats: dict[str, Any] = field(default_factory=dict)
@@ -92,6 +99,8 @@ class SyncAgent:
             )
         except httpx.HTTPError as e:
             raise CloudUnavailable(f"network: {type(e).__name__}") from e
+        if r.status_code == 413:
+            raise PayloadTooLarge("cloud returned 413 (push too large)")
         if r.status_code >= 500 or r.status_code == 429:
             raise CloudUnavailable(f"cloud returned {r.status_code}")
         if r.status_code >= 400:
@@ -207,10 +216,19 @@ class SyncAgent:
                 out = self._call(
                     "POST", "/push", json={"events": events, "pending": pending, "app_version": self.app_version}
                 )
+            except PayloadTooLarge as e:
+                if self.batch > 1:  # halve and retry at once; one oversized transaction backs off like an outage
+                    self.batch = max(1, self.batch // 2)
+                    log.warning("sync.push_too_large", batch=self.batch)
+                    return {"sent": 0, "pending": pending, "batch": self.batch}
+                self._delay(s, [rows[0][0]], str(e), rows[0][8] + 1)
+                s.commit()
+                raise
             except CloudUnavailable as e:
                 self._delay(s, [r[0] for r in rows[:1]], str(e), rows[0][8] + 1)
                 s.commit()
                 raise
+            self.batch = min(DEFAULT_BATCH, self.batch * 2)  # grow back after a 413 once pushes succeed
             by_id = {r["event_id"]: r for r in out["results"]}
             done = 0
             for r in rows:
@@ -264,7 +282,7 @@ class SyncAgent:
         for _ in range(max_rounds):
             r = self.push_once()
             sent += r["sent"]
-            if r["sent"] == 0:
+            if r["sent"] == 0 and "batch" not in r:  # "batch": the cloud said 413 and the batch was halved
                 break
         return sent
 

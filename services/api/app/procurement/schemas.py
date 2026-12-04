@@ -171,9 +171,15 @@ class PurchaseReturnIn(Schema):
     items: list[ReturnItemIn] = Field(min_length=1)
 
 
+class RequisitionItemIn(Schema):
+    product_id: uuid.UUID
+    qty: DecimalStr = Field(gt=0)
+    note: str | None = Field(default=None, max_length=500)
+
+
 class RequisitionIn(Schema):
-    notes: str | None = None
-    items: list[dict] = Field(min_length=1)
+    notes: str | None = Field(default=None, max_length=2000)
+    items: list[RequisitionItemIn] = Field(min_length=1, max_length=500)
 
 
 class ConvertRequisitionIn(Schema):

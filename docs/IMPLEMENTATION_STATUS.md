@@ -203,7 +203,17 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   there); the image trusted `X-Forwarded-For` from any client (LAN devices could dodge login rate limits on edge);
   the job metric label `job` clashed with Prometheus' own; product reads showed the last stock row's average cost
   for every product (regression from the typing pass), now covered by a test
-- ⬜ Security test pass, performance test, CI workflows, demo seed, documentation set
+- ✅ Security tests (`tests/test_security.py`): forged/unsigned/expired/wrong-type tokens, unknown sessions, logout
+  revocation, login enumeration (same answer, same Argon2 cost), spoofed tenant headers, a generated cross-tenant
+  sweep of every id-taking route (~3,000 requests with A's ids in paths and bodies: no leak, no accepted write, no
+  500, A's rows and data unchanged, no foreign key across businesses; the detector was checked by running it with
+  A's own credentials), search/sort injection, upload validation (magic bytes, traversal, SVG/HTML), request size
+  limits (413 before buffering), response headers, weak production JWT secrets
+- Fixed by the security pass: unknown-email logins were faster (timing enumeration); untyped requisition items
+  gave 500s; NUL characters in input gave 500s (now 422); no request body limit on local servers (now 4 MiB JSON,
+  upload + 1 MiB, 64 MiB sync push; the agent halves its batch on 413 instead of stalling); short JWT secrets were
+  accepted in production
+- ⬜ Performance test, CI workflows, demo seed, documentation set
 ## Frontend ⬜
 
 ## Known limitations / decisions

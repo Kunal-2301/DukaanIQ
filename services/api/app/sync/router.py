@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Header, Query
 from pydantic import Field
 from sqlalchemy import func, select
 
+from app.core.config import get_settings
 from app.core.deps import DB, AuthContext, require_perm
 from app.core.schemas import Schema
 from app.sync import service
@@ -53,7 +54,7 @@ class HeartbeatIn(Schema):
     last_error: str | None = Field(default=None, max_length=500)
 
 
-@router.post("/push")
+@router.post("/push", max_body_size=get_settings().sync_max_push_mb * 1024 * 1024)
 def push(body: PushIn, node: Node, db: DB) -> dict:
     out = service.push(db, node, [e.model_dump() for e in body.events], pending=body.pending, app_version=body.app_version)
     db.commit()

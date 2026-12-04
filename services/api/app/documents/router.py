@@ -37,7 +37,7 @@ def _dispatch(db, sc: StoreContext, doc: DocumentUpload, wait: bool) -> None:
         extract_document.delay(str(sc.org_id), str(doc.id), str(sc.auth.user_id), _tz(sc))
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, max_body_size=(get_settings().max_upload_mb + 1) * 1024 * 1024)  # + multipart
 def upload(
     sc: Up,
     db: DB,

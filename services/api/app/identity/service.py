@@ -12,7 +12,14 @@ from app.audit import service as audit
 from app.core.config import get_settings
 from app.core.db import set_tenant, utcnow
 from app.core.errors import Conflict, Forbidden, Unauthorized
-from app.core.security import create_access_token, hash_password, hash_token, new_refresh_token, verify_password
+from app.core.security import (
+    burn_password_check,
+    create_access_token,
+    hash_password,
+    hash_token,
+    new_refresh_token,
+    verify_password,
+)
 from app.identity.models import AuthSession, Membership, User
 from app.identity.schemas import MembershipOut, RegisterIn, TokenOut
 from app.organisations.models import Organisation
@@ -96,6 +103,8 @@ def login(db: Session, email: str, password: str, *, device: str | None, ip: str
     now = utcnow()
     if user and user.locked_until and user.locked_until > now:
         raise Unauthorized("Too many failed attempts. Try again in a few minutes.", code="account_locked")
+    if user is None:
+        burn_password_check(password)
     if not user or not verify_password(password, user.password_hash):
         if user:
             user.failed_login_count += 1

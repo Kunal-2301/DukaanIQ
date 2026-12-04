@@ -417,3 +417,37 @@ def test_09_plan_and_fssai_reach_the_local_server(world, edge, client, admin_eng
     bill = sell(local, [{"product_id": world["tea"]["id"], "qty": "1"}], [{"method": "cash", "amount": "125"}])
     assert local.get(f"/sales/{bill['id']}/receipt")["fssai_number"] == "20826010000777"
     assert world["agent"].run_once()["ok"]
+
+
+def test_10_push_rejected_as_too_large_is_split(world, edge):  # type: ignore[no-untyped-def]
+    """The cloud caps a push's size (413). The agent halves its batch until the push fits, sends everything exactly
+    once, and does not stall."""
+    from app.sync.agent import DEFAULT_BATCH
+
+    local, cloud, net, agent = edge_login(edge, world), world["cloud"], world["net"], world["agent"]
+    before = len(cloud.get("/sales")["items"])
+    for _ in range(3):
+        sell(local, [{"product_id": world["tea"]["id"], "qty": "1"}], [{"method": "cash", "amount": "125"}])
+    pushes: list[tuple[int, int]] = []
+    real = net.request
+
+    def one_transaction_per_push(method: str, url: str, **kw: Any) -> httpx.Response:
+        if url.endswith("/sync/push"):
+            txids = len({e["txid"] for e in kw["json"]["events"]})
+            pushes.append((txids, 413 if txids > 1 else 200))
+            if txids > 1:
+                return httpx.Response(413, json={"detail": "Request body too large"})
+        return real(method, url, **kw)
+
+    net.request = one_transaction_per_push
+    try:
+        r = agent.run_once()
+    finally:
+        del net.request
+    assert r["ok"], r
+    assert outbox(edge, "SELECT status, count(*) FROM sync_outbox WHERE status <> 'sent' GROUP BY status") == {}
+    # first refused, then split down to one local transaction per push (the bills plus the edge login's session)
+    assert pushes[0][1] == 413 and all(n == 1 for n, status in pushes if status == 200)
+    assert sum(1 for _, status in pushes if status == 200) >= 3
+    assert len(cloud.get("/sales")["items"]) == before + 3
+    agent.batch = DEFAULT_BATCH

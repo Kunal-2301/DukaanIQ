@@ -29,6 +29,18 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+_dummy_hash: str | None = None
+
+
+def burn_password_check(password: str) -> None:
+    """Spend the same Argon2 time as a real check when the account does not exist, so response time does not tell
+    an attacker which e-mail addresses are registered."""
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = hash_password(secrets.token_urlsafe(16))
+    verify_password(password, _dummy_hash)
+
+
 def create_access_token(*, user_id: uuid.UUID, session_id: uuid.UUID, org_id: uuid.UUID | None) -> str:
     s = get_settings()
     now = dt.datetime.now(dt.UTC)

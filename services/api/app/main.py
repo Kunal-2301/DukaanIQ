@@ -48,6 +48,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         lifespan=lifespan,
         openapi_url=f"{settings.api_prefix}/openapi.json",
         docs_url="/docs",
+        max_body_size=settings.max_request_mb * 1024 * 1024,  # 413 before the body is buffered (edge has no proxy)
     )
     app.state.settings = settings
     app.state.db = database or Database(
