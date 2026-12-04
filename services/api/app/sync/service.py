@@ -55,6 +55,9 @@ def register_node(db: Session, ctx: AuthContext, store_id: uuid.UUID, name: str)
         raise NotFound("Store not found")
     if db.scalar(select(EdgeNode.id).where(EdgeNode.store_id == store_id, EdgeNode.status == "active")):
         raise Conflict("This store already has an active local server. Revoke it first.", code="node_exists")
+    from app.commercial import entitlements
+
+    entitlements.require_feature(db, org_id, "edge_server")
     secret = secrets.token_urlsafe(32)
     node = EdgeNode(org_id=org_id, store_id=store_id, name=name, secret_hash=_hash(secret), created_by=ctx.user_id)
     db.add(node)

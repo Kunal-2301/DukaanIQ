@@ -6,7 +6,7 @@ import datetime as dt
 import uuid
 from collections.abc import Callable
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -179,6 +179,12 @@ def get_store(db: Session, org_id: uuid.UUID, store_id: uuid.UUID) -> Store:
 
 
 def create_store(db: Session, ctx: AuthContext, data: s.StoreIn) -> Store:
+    from app.commercial import entitlements
+
+    current = (
+        db.scalar(select(func.count()).select_from(Store).where(Store.org_id == ctx.org_id, Store.is_active.is_(True))) or 0
+    )
+    entitlements.check_limit(db, ctx.require_org(), "branches", current)
     if db.scalar(select(Store.id).where(Store.org_id == ctx.org_id, Store.code == data.code.upper())):
         raise Conflict("A store with this code already exists")
     st = Store(org_id=ctx.org_id, **{**data.model_dump(), "code": data.code.upper()})
@@ -260,6 +266,15 @@ def invite_member(db: Session, ctx: AuthContext, data: s.MemberInviteIn) -> Memb
         db.flush()
     if db.scalar(select(Membership.id).where(Membership.org_id == org_id, Membership.user_id == user.id)):
         raise Conflict("This person is already a member")
+    from app.commercial import entitlements
+
+    active = (
+        db.scalar(
+            select(func.count()).select_from(Membership).where(Membership.org_id == org_id, Membership.status == "active")
+        )
+        or 0
+    )
+    entitlements.check_limit(db, org_id, "employees", active)
     for sid in data.store_ids or []:
         get_store(db, org_id, sid)
     m = Membership(

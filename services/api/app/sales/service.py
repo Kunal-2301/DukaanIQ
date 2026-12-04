@@ -568,6 +568,17 @@ def list_sales(
 def create_register(db: Session, store: Store, name: str) -> CashRegister:
     if db.scalar(select(CashRegister.id).where(CashRegister.store_id == store.id, CashRegister.name == name)):
         raise Conflict("A register with this name exists")
+    from app.commercial import entitlements
+
+    active = (
+        db.scalar(
+            select(func.count())
+            .select_from(CashRegister)
+            .where(CashRegister.org_id == store.org_id, CashRegister.is_active.is_(True))
+        )
+        or 0
+    )
+    entitlements.check_limit(db, store.org_id, "pos_devices", active)
     r = CashRegister(org_id=store.org_id, store_id=store.id, name=name)
     db.add(r)
     db.flush()

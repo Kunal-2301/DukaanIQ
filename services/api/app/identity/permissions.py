@@ -10,6 +10,7 @@ PERMISSIONS: dict[str, str] = {
     "roles.manage": "Create and edit roles",
     "stores.manage": "Create and edit stores/branches and devices",
     "tax.configure": "Configure GST status, tax rates and invoice series",
+    "compliance.view": "View the compliance centre (FSSAI, licences, checklists, reminders)",
     "compliance.manage": "Manage compliance records (FSSAI, licences, checklists)",
     "products.view": "View products and prices",
     "products.manage": "Create and edit products, categories, units and barcodes",
@@ -53,6 +54,7 @@ PERMISSIONS: dict[str, str] = {
     "audit.view": "View audit logs",
     "sync.manage": "View and resolve synchronisation status/conflicts",
     "billing.subscription.manage": "Manage subscription, licence and add-ons",
+    "support.use": "Raise and follow support requests with the DukaanIQ team",
 }
 
 _ALL = set(PERMISSIONS)
@@ -101,6 +103,8 @@ ROLE_TEMPLATES: dict[str, dict] = {
             "documents.upload",
             "data.export",
             "sync.manage",
+            "compliance.view",
+            "support.use",
         },
         "limits": {"inventory_adjust_max_value": "25000", "discount_max_percent": "30"},
     },
@@ -153,6 +157,7 @@ ROLE_TEMPLATES: dict[str, dict] = {
             "data.export",
             "audit.view",
             "documents.upload",
+            "compliance.view",
         },
         "limits": {},
     },

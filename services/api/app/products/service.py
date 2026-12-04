@@ -138,6 +138,15 @@ def create_product(
     sku = data.sku.upper() if data.sku else _unique_sku(db, org_id, _slug(data.name))
     if db.scalar(select(Product.id).where(Product.org_id == org_id, Product.sku == sku)):
         raise Conflict(f"SKU {sku} already exists", code="sku_taken")
+    from app.commercial import entitlements
+
+    active = (
+        db.scalar(
+            select(func.count()).select_from(Product).where(Product.org_id == org_id, Product.status != "discontinued")
+        )
+        or 0
+    )
+    entitlements.check_limit(db, org_id, "products", active)
     track = data.track_inventory
     if track is None:
         track = data.product_type in ("standard", "ingredient")

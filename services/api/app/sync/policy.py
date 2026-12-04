@@ -50,6 +50,7 @@ _CENTRAL = [
     "tax_configurations",
     "tax_configuration_history",
     "tax_rates",
+    "subscriptions",  # plan snapshot: lets a local server enforce the same entitlements offline
 ]
 _CFG = [
     "product_categories",
@@ -67,6 +68,9 @@ _CFG = [
     "cash_registers",
     "business_events",
     "org_budgets",
+    "compliance_requirements",  # the business's own checklist items (platform rows ship with migrations)
+    "business_compliance",
+    "food_licence_records",  # FSSAI number is printed on bills issued by the local server
 ]
 _TX = [
     "sales",
@@ -156,6 +160,13 @@ CLOUD_ONLY = frozenset(
         # local operational logs; `devices` is not used by any module yet (revisit when POS device pairing lands)
         "system_events",
         "devices",
+        # commercial / platform: managed on the cloud (subscriptions themselves replicate as `central`)
+        "subscription_events",
+        "software_licences",
+        "support_requests",
+        "support_messages",
+        # recomputed on each side from the replicated records
+        "compliance_alerts",
     }
 )
 

@@ -21,7 +21,7 @@ import structlog
 from pydantic import Field
 from rapidfuzz import fuzz, utils
 from rapidfuzz import process as rf
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audit import service as audit
@@ -156,6 +156,19 @@ def upload(
         raise ValidationFailed("The file is empty", code="empty_file")
     if len(raw) > settings.max_upload_mb * 1024 * 1024:
         raise ValidationFailed(f"File too large (max {settings.max_upload_mb} MB)", code="file_too_large")
+    from app.commercial import entitlements
+
+    e = entitlements.resolve(db, sc.org_id)
+    if not e.unrestricted:
+        used = (
+            db.scalar(
+                select(func.coalesce(func.sum(DocumentUpload.size_bytes), 0)).where(DocumentUpload.org_id == sc.org_id)
+            )
+            or 0
+        )
+        entitlements.check_limit(
+            db, sc.org_id, "storage_mb", -(-int(used) // (1024 * 1024)), adding=-(-len(raw) // (1024 * 1024))
+        )
     name = safe_filename(filename, "document")
     kind, ct = detect_kind(raw, name, content_type)
     sha = hashlib.sha256(raw).hexdigest()
@@ -210,7 +223,7 @@ def _extract(
     notes: list[str] = []
     if provider.is_ai:
         try:
-            usage.check_budget(db, doc.org_id, tz)
+            usage.check_budget(db, doc.org_id, tz, feature="document_ai")
         except DomainError as e:
             notes.append(e.message)
         else:

@@ -61,9 +61,17 @@ class Settings(BaseSettings):
     edge_node_secret: str = ""
     sync_interval_seconds: int = 15
 
-    licence_public_key: str = ""
-    licence_private_key: str = ""
-    licence_offline_grace_days: int = 30
+    # Commercial model. "subscription": SaaS plans managed by the platform admin. "licence": self-hosted installation
+    # whose entitlements come from a signed (Ed25519) licence token, verified offline.
+    commercial_model: Literal["subscription", "licence"] = "subscription"
+    # Businesses with no subscription row: "full" (dev / plans not set up yet) or "restricted" (production SaaS).
+    unsubscribed_access: Literal["full", "restricted"] = "full"
+    subscription_grace_days: int = 7  # after the paid period ends, before premium features pause
+    licence_public_key: str = ""  # base64 raw Ed25519 public key (installations verify tokens with it)
+    licence_private_key: str = ""  # base64 raw Ed25519 private key: ONLY on the licensing server
+    licence_offline_grace_days: int = 30  # default for newly issued licences
+    licensing_server_url: str = ""  # where installations activate/refresh (e.g. https://app.dukaaniq.in)
+    licensing_rate_limit_per_hour: int = 30  # per client IP on the public /licensing endpoints
 
     log_level: str = "INFO"
     log_json: bool = False

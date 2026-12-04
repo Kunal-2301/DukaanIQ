@@ -20,6 +20,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy.orm import Session
 
+from app.compliance.service import fssai_for_receipt
 from app.core.money import ZERO, q2
 from app.identity.models import User
 from app.organisations.models import Organisation, Store
@@ -67,6 +68,8 @@ def receipt_data(db: Session, sale: Sale) -> dict:
         "address": ", ".join(x for x in [store.address_line, store.city, store.pincode] if x),
         "phone": store.phone or org.phone,
         "gstin": snap.get("gstin") if sale.document_type in ("tax_invoice", "bill_of_supply") else None,
+        # FSSAI order: food businesses print their 14-digit licence/registration number on bills (when recorded)
+        "fssai_number": fssai_for_receipt(db, org, store.id),
         "bill_number": sale.bill_number,
         "date": sale.sold_at.astimezone(tz).strftime("%d-%m-%Y %I:%M %p"),
         "cashier": cashier.full_name if cashier else None,
@@ -133,6 +136,8 @@ def text_receipt(d: dict, width_mm: int = 58) -> str:
         center(f"Ph: {d['phone']}")
     if d["gstin"]:
         center(f"GSTIN: {d['gstin']}")
+    if d.get("fssai_number"):
+        center(f"FSSAI Lic. No.: {d['fssai_number']}")
     if d["is_demo"]:
         center("*** DEMO DATA - NOT A REAL BILL ***")
     out.append("-" * w)
@@ -188,7 +193,12 @@ def pdf_invoice(d: dict) -> bytes:
     )
     st = getSampleStyleSheet()
     els = [Paragraph(f"<b>{d['business_name']}</b>", st["Title"])]
-    meta = [d["address"], f"Phone: {d['phone']}" if d["phone"] else "", f"GSTIN: {d['gstin']}" if d["gstin"] else ""]
+    meta = [
+        d["address"],
+        f"Phone: {d['phone']}" if d["phone"] else "",
+        f"GSTIN: {d['gstin']}" if d["gstin"] else "",
+        f"FSSAI Lic. No.: {d['fssai_number']}" if d.get("fssai_number") else "",
+    ]
     els.append(Paragraph("<br/>".join(m for m in meta if m), st["Normal"]))
     if d["is_demo"]:
         els.append(Paragraph("<font color='red'>DEMO DATA — NOT A REAL BILL</font>", st["Normal"]))

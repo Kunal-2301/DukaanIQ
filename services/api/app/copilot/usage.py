@@ -94,8 +94,13 @@ def month_tokens(db: Session, org_id: uuid.UUID, tz: str) -> int:
     return int(total or 0)
 
 
-def check_budget(db: Session, org_id: uuid.UUID, tz: str, budget: int | None = None) -> None:
-    budget = get_settings().ai_monthly_token_budget if budget is None else budget
+def check_budget(
+    db: Session, org_id: uuid.UUID, tz: str, budget: int | None = None, *, feature: str = "ai_assistant"
+) -> None:
+    from app.commercial import entitlements
+
+    entitlements.require_feature(db, org_id, feature)
+    budget = entitlements.ai_token_budget(db, org_id) if budget is None else budget
     used = month_tokens(db, org_id, tz)
     if budget and used >= budget:
         raise RateLimited(
@@ -124,7 +129,9 @@ def summary(db: Session, org_id: uuid.UUID, tz: str) -> dict:
         .where(AIUsageRecord.org_id == org_id, AIUsageRecord.created_at >= start)
         .group_by(AIUsageRecord.feature, AIUsageRecord.model)
     ).all()
-    budget = get_settings().ai_monthly_token_budget
+    from app.commercial import entitlements
+
+    budget = entitlements.ai_token_budget(db, org_id)
     used = month_tokens(db, org_id, tz)
     return {
         "month_start": start.isoformat(),

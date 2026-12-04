@@ -26,6 +26,10 @@ retail). Modular monolith. Honest engineering: no fake AI, no fake integrations,
     `tools.py` (typed tool registry + `run_tool`), `service.py` (chat loop), `usage.py` (ledger/budget), `router.py`.
     `app/documents/` — `extraction.py` (csv/xlsx/pdf/AI), `service.py` (upload/normalise/validate/correct/approve).
     `app/core/storage.py` — local/S3 object storage.
+- `app/commercial/` — `entitlements.py` (resolve/check_limit/require_feature: growth + premium only, never billing),
+    `service.py` (plans, subscriptions, trial hook), `licensing.py` (Ed25519 tokens, activation, offline verify).
+    `app/compliance/` — checklist, FSSAI per store (printed on receipts), alerts. `app/platform/` — `/admin/*` (platform
+    roles, RLS bypass, audited) + `/support/*`; `python -m app.platform.cli grant <email> super_admin`.
 - `app/sync/` — edge<->cloud sync (design: `docs/SYNC_DESIGN.md`): `policy.py` (authority per table: central/cfg/tx/
     state), `apply.py` (generic row apply), `service.py` (nodes, push/pull/snapshot), `agent.py` (edge loop),
     `guard.py` (cloud refuses branch transactions for edge-run stores). Capture = Postgres trigger `sync_capture()`.
@@ -83,6 +87,10 @@ cd apps/web && npm run dev                               # web on :3000
 - Sync role comes from `Database(..., sync_role=settings.deployment_mode)` (app + worker; tests run as `cloud`).
   Scripts using a bare `Database(url)` capture nothing. Cloud writes of sales/returns/stock/POs for a store with an
   active edge node raise `store_managed_by_edge` (`sync/guard.py`).
+- Growth/premium code paths must call `entitlements.check_limit` / `require_feature`; never gate billing, stock,
+  returns or exports. Tests: `platform_user(client, admin_engine, role)` in conftest makes a staff account; settings can
+  be monkeypatched (`monkeypatch.setattr(settings, "commercial_model", "licence")`). Plans created in tests must be
+  deactivated afterwards (a default plan would start trials for every later test org).
 - `dukaaniq_app` may only SELECT `alembic_version` (sync schema-rev check); grants are re-applied in `migrations/env.py`.
 
 ## Workflow rules

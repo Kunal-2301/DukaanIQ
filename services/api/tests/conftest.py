@@ -19,6 +19,7 @@ os.environ.update(
         "DATABASE_ADMIN_URL": f"postgresql+psycopg://dukaaniq_admin:dukaaniq_admin_dev@{PG}/dukaaniq_test",
         "REDIS_URL": os.environ.get("TEST_REDIS_URL", "redis://localhost:6380/15"),
         "LOGIN_RATE_LIMIT_PER_MINUTE": "100000",
+        "LICENSING_RATE_LIMIT_PER_HOUR": "100000",
         "JWT_SECRET": "test-secret-not-for-production-use-0123456789",
         "LLM_PROVIDER": "none",
         "STORAGE_LOCAL_PATH": "/tmp/dukaaniq-test-objects",
@@ -161,3 +162,13 @@ def add_member(owner: Api, role_code: str) -> Api:
 @pytest.fixture
 def kirana(client: TestClient) -> Api:
     return make_business(client, "kirana", gst_status="unregistered")
+
+
+def platform_user(client: TestClient, admin_engine: Any, role: str = "super_admin") -> Api:
+    """A DukaanIQ staff account (platform role set directly in the DB, as the CLI does)."""
+    token, email = register(client)
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE users SET platform_role = :r WHERE email = :e"), {"r": role, "e": email})
+    api = Api(client, token)
+    api.email = email  # type: ignore[attr-defined]
+    return api

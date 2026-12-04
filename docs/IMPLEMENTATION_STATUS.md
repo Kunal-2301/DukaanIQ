@@ -138,7 +138,33 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - 🟡 Known limits (see SYNC_DESIGN.md): inter-branch transfers between two edge stores, cloud-only expenses/invoices
   not visible in local reports, cross-branch customer aggregates eventually consistent, edge restore from an old
   backup needs re-bootstrap, edge compose/packaging in Phase 9
-## Phase 8 — Commercial & compliance 🟡 (GST config done; FSSAI/compliance centre/licensing/subscriptions pending)
+## Phase 8 — Commercial & compliance ✅ (design: `docs/COMMERCIAL_AND_COMPLIANCE.md`)
+- ✅ GST configuration (Phase 2) + Compliance Centre: configurable checklist (platform catalogue + business items,
+  jurisdiction/business-type/food-only applicability, official links with verification dates), per-premises records,
+  "not applicable" only with the business's own note, self-declared vs platform-verified
+- ✅ FSSAI per store: optional (billing never depends on it), statuses incl. pending/deemed category, 14-digit
+  validation + licence/registration prefix warnings, number printed on text/JSON/PDF receipts, expiry reminders
+- ✅ Reminders (`compliance_alerts`): expiring/expired/missing/pending/needs-verification, daily job + on change,
+  acknowledge, auto-resolve
+- ✅ Regulatory reference data researched on official sources (fssai.gov.in, foscos.fssai.gov.in,
+  consumeraffairs.nic.in, epfindia.gov.in, esic.gov.in) on 2026-12-04, stored as versioned rows with source URL,
+  verification date and rule version (incl. FSSAI's 1 April 2026 turnover tiers); unverified links keep no date
+- ✅ Subscription plans (admin-managed data, versioned, grandfathered snapshots), subscriptions with add-ons/overrides,
+  trial on the default plan, date-derived states (trialing/active/past_due/lapsed), append-only history
+- ✅ Entitlements: growth limits (branches, users, POS registers, products, storage) and premium features
+  (forecasting, recommendations, AI assistant, AI document extraction, local-server sync, AI token budget) enforced in
+  services; **billing/stock/data never blocked**; soft bill-count limit; replicated to local servers (tested)
+- ✅ One-time licences: Ed25519-signed tokens bound to an installation, key shown once (hash stored), installation
+  limit, online activation (tested against a separate server process) and offline token install, offline
+  verification with refresh window + configurable grace, suspension/revocation via refresh, update entitlement by
+  maintenance date, daily check-in job
+- ✅ Platform admin (`/admin/*`, roles super_admin/support): overview (MRR estimate from list prices, AI usage, node
+  health, versions), system health, businesses (search/detail/suspend), usage, local servers, plans, subscriptions,
+  licences/activations, releases, regulatory data, catalogue, verification, support queue, platform audit; aggregate
+  views only; all writes audited. CLI to grant roles
+- ✅ Support requests: business ↔ platform conversation (append-only messages), statuses, tenant-isolated
+- 🟡 No payment gateway (admin records payments); reminders are in-app only (no SMS/WhatsApp/email); FSSAI numbers are
+  format-checked, not looked up on FoSCoS (no official API integrated); admin UI is part of the frontend (pending)
 ## Phase 9 — Hardening ⬜
 ## Frontend ⬜
 

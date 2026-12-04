@@ -2,6 +2,8 @@ from fastapi import APIRouter
 
 from app.analytics.router import router as analytics_router
 from app.audit.router import router as audit_router
+from app.commercial.router import router as commercial_router
+from app.compliance.router import router as compliance_router
 from app.copilot.router import router as copilot_router
 from app.customers.router import router as customers_router
 from app.documents.router import router as documents_router
@@ -10,6 +12,7 @@ from app.identity.router import router as auth_router
 from app.intelligence.router import router as intelligence_router
 from app.inventory.router import router as inventory_router
 from app.organisations.router import router as org_router
+from app.platform.router import router as platform_router
 from app.procurement.router import router as procurement_router
 from app.products.router import router as products_router
 from app.promotions.router import router as promotions_router
@@ -43,5 +46,8 @@ for r in (
     documents_router,
     audit_router,
     sync_router,
+    compliance_router,
+    commercial_router,
+    platform_router,
 ):
     api_router.include_router(r)

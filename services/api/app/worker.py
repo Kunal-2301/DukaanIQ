@@ -24,7 +24,11 @@ celery_app.conf.update(
     timezone="Asia/Kolkata",
     task_acks_late=True,
     worker_prefetch_multiplier=1,
-    beat_schedule={"nightly-intelligence": {"task": "app.worker.nightly", "schedule": crontab(hour=2, minute=30)}},
+    beat_schedule={
+        "nightly-intelligence": {"task": "app.worker.nightly", "schedule": crontab(hour=2, minute=30)},
+        "daily-compliance-reminders": {"task": "app.worker.compliance_daily", "schedule": crontab(hour=6, minute=0)},
+        "licence-check-in": {"task": "app.worker.licence_refresh", "schedule": crontab(hour=3, minute=15)},
+    },
 )
 _db: Database | None = None
 
@@ -91,9 +95,55 @@ def nightly() -> int:
         ]
     for org_id, store_id in pairs:
         try:
-            forecast(org_id, store_id)
-            generate_recommendations(org_id, store_id)
+            if _entitled(org_id, "forecasting"):
+                forecast(org_id, store_id)
+            if _entitled(org_id, "advanced_analytics"):
+                generate_recommendations(org_id, store_id)
         except Exception:
             log.exception("nightly job failed for org %s", org_id)
             JOB_RUNS.labels(job="nightly", outcome="error").inc()
     return len(pairs)
+
+
+def _entitled(org_id: str, feature: str) -> bool:
+    from app.commercial import entitlements
+
+    with db().tenant_session(uuid.UUID(org_id)) as s:
+        return entitlements.resolve(s, uuid.UUID(org_id)).feature(feature)
+
+
+@celery_app.task(name="app.worker.compliance_daily")
+def compliance_daily() -> int:
+    """Refresh FSSAI/licence expiry reminders for every active business."""
+    from app.compliance.service import refresh_alerts
+    from app.organisations.models import Organisation
+
+    with db().system_session() as s:  # enumeration only
+        org_ids = list(s.scalars(select(Organisation.id).where(Organisation.status == "active")))
+    for org_id in org_ids:
+        try:
+            with db().tenant_session(org_id) as s:
+                org = s.get(Organisation, org_id)
+                if org is not None:
+                    refresh_alerts(s, org)
+        except Exception:
+            log.exception("compliance refresh failed for org %s", org_id)
+            JOB_RUNS.labels(job="compliance", outcome="error").inc()
+    JOB_RUNS.labels(job="compliance", outcome="ok").inc()
+    return len(org_ids)
+
+
+@celery_app.task(name="app.worker.licence_refresh")
+def licence_refresh() -> str:
+    """Self-hosted installations: renew the licence token before it is due (failures only warn; see licensing)."""
+    if settings.commercial_model != "licence":
+        return "skipped"
+    import httpx
+
+    from app.commercial import licensing
+
+    with db().session() as s, httpx.Client() as client:
+        st = licensing.refresh_if_due(s, client)
+        s.commit()
+    JOB_RUNS.labels(job="licence_refresh", outcome=st["state"]).inc()
+    return st["state"]

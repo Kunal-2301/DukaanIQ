@@ -382,3 +382,38 @@ def test_08_real_disconnect_and_reconnect(world, edge):  # type: ignore[no-untyp
     ids = [s["id"] for s in cloud.get("/sales", params={"limit": 200})["items"]]
     assert {b["id"] for b in bills} <= set(ids) and len(ids) == len(set(ids))
     assert float(stock_of(cloud, tea)) == before - 3
+
+
+def test_09_plan_and_fssai_reach_the_local_server(world, edge, client, admin_engine):  # type: ignore[no-untyped-def]
+    """Subscriptions (central) and FSSAI records (cfg) replicate, so a local server enforces the same plan and prints
+    the FSSAI number on its bills without the cloud."""
+    from tests.conftest import platform_user, uniq
+
+    cloud = world["cloud"]
+    admin = platform_user(client, admin_engine)
+    code = uniq("edgeplan_").lower()
+    admin.post(
+        "/admin/plans",
+        {
+            "code": code,
+            "name": "Edge plan",
+            "limits": {"products": 2},
+            "features": {"edge_server": True},
+            "is_default": False,
+        },
+        expected=201,
+    )
+    admin.put(f"/admin/orgs/{cloud.org_id}/subscription", {"plan_code": code, "status": "active"})
+    cloud.put(
+        f"/compliance/fssai/{cloud.store_id}",
+        {"status": "recorded", "licence_kind": "registration", "number": "20826010000777"},
+    )
+    assert world["agent"].run_once()["ok"]
+    local = edge_login(edge, world)
+    e = local.get("/billing/entitlements")
+    assert e["source"] == "subscription" and e["plan_code"] == code and e["limits"]["products"] == 2
+    r = local.post("/products", {"name": "One more", "selling_price": "5"}, expected=403)  # 2 exist already
+    assert r["error"]["code"] == "plan_limit_reached"
+    bill = sell(local, [{"product_id": world["tea"]["id"], "qty": "1"}], [{"method": "cash", "amount": "125"}])
+    assert local.get(f"/sales/{bill['id']}/receipt")["fssai_number"] == "20826010000777"
+    assert world["agent"].run_once()["ok"]

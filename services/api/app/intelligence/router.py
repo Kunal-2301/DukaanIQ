@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import Field
 from sqlalchemy import select
 
+from app.commercial import entitlements
 from app.core.config import get_settings
 from app.core.deps import DB, StoreContext, store_perm
 from app.core.errors import NotFound
@@ -80,6 +81,7 @@ class ForecastIn(Schema):
 
 @router.post("/forecasts", status_code=202)
 def run_forecast(data: ForecastIn, sc: FRun, db: DB) -> dict:
+    entitlements.require_feature(db, sc.org_id, "forecasting")
     run = pipeline.queue_run(db, sc.auth.org, sc.store, horizon=data.horizon_days)
     db.commit()
     settings = get_settings()
@@ -348,6 +350,7 @@ def what_if(data: WhatIfIn, sc: Annotated[StoreContext, Depends(store_perm("repo
 # ------------------------------------------------------------------------------------------ recommendations
 @router.post("/recommendations/generate")
 def generate(sc: RAct, db: DB) -> dict:
+    entitlements.require_feature(db, sc.org_id, "advanced_analytics")
     out = engine.generate_all(db, sc.org_id, sc.store_id)
     db.commit()
     return out
