@@ -38,7 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ml = ["lightgbm>=4.5", "catboost>=1.2.7", "mlflow-skinny>=2.18"]
-ai = ["anthropic>=0.40", "openai>=1.57"]
+ai = ["anthropic>=2.16"]
 s3 = ["boto3>=1.35"]
 
 [dependency-groups]

@@ -41,13 +41,18 @@ class Settings(BaseSettings):
     s3_region: str = "ap-south-1"
     max_upload_mb: int = 15
 
-    llm_provider: Literal["none", "anthropic", "openai_compatible"] = "none"
-    anthropic_api_key: str = ""
-    anthropic_model: str = ""
-    openai_compat_base_url: str = ""
-    openai_compat_api_key: str = ""
-    openai_compat_model: str = ""
-    ai_monthly_token_budget: int = 2_000_000
+    # "none" = deterministic rule-based assistant (no AI model); "anthropic" = Claude via the Anthropic SDK.
+    llm_provider: Literal["none", "anthropic"] = "none"
+    anthropic_api_key: str = ""  # optional: the SDK also reads ANTHROPIC_API_KEY / `ant auth login` profiles
+    anthropic_model: str = "claude-opus-5-5"
+    anthropic_effort: Literal["low", "medium", "high"] = "medium"
+    anthropic_fallbacks: bool = True  # server-side refusal fallback (beta server-side-fallback-2026-07-01)
+    llm_cost_input_per_mtok_usd: float = 4.0  # used for cost tracking only; update when pricing changes
+    llm_cost_output_per_mtok_usd: float = 20.0
+    llm_cost_cache_read_per_mtok_usd: float = 0.20
+    llm_cost_cache_write_per_mtok_usd: float = 5.0  # 1.25x input for the 5-minute cache
+    ai_monthly_token_budget: int = 2_000_000  # per organisation
+    ai_chat_rate_limit_per_minute: int = 20  # per user
 
     weather_provider: Literal["none", "openmeteo"] = "none"
 

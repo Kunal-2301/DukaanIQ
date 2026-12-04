@@ -22,6 +22,10 @@ retail). Modular monolith. Honest engineering: no fake AI, no fake integrations,
     `replenishment.py`, `pricing.py`, `offers.py`, `risk.py`, `recommendations.py` (lifecycle/apply), `engine.py`
     (orchestrator), `router.py` (/intelligence/*). Worker: `app/worker.py` (Celery). Analytics: `app/analytics`,
     exports: `app/reports`.
+- `app/copilot/` — `providers/` (base interface, `anthropic_provider.py`, `rule_based.py`, factory + test override),
+    `tools.py` (typed tool registry + `run_tool`), `service.py` (chat loop), `usage.py` (ledger/budget), `router.py`.
+    `app/documents/` — `extraction.py` (csv/xlsx/pdf/AI), `service.py` (upload/normalise/validate/correct/approve).
+    `app/core/storage.py` — local/S3 object storage.
 - `apps/web/` — Next.js (App Router, TS, Tailwind v4, shadcn-style components, TanStack Query). One app, separate
   interfaces via route groups: `(owner)` dashboard/back-office, `pos/` full-screen POS, `admin/` platform admin.
 - `infrastructure/` — docker (edge + cloud compose), monitoring, scripts (backup/restore).
@@ -67,6 +71,9 @@ cd apps/web && npm run dev                               # web on :3000
 - `ruff format` is applied; line length 125. Run `uv run ruff check . --fix && uv run ruff format .` before commit.
 - Bill totals are rounded to the rupee (round_off) — compute expected payments accordingly in tests.
 - Sales older than 30 days need `origin` != "online" (e.g. `device_offline`) in tests/imports.
+- rapidfuzz 3 does not lowercase by default: pass `processor=utils.default_process`.
+- Tests replace the LLM with `set_provider_override(...)`; no Anthropic credentials on this machine.
+- Strict tool schemas: no min/max/length/pattern/default keys (see `tools._strict`).
 
 ## Workflow rules
 - Update `docs/IMPLEMENTATION_STATUS.md` + commit after each phase (git configured locally; never push).

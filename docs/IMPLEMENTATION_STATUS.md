@@ -79,7 +79,41 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   elasticity) + API end-to-end
 - 🟡 Promotion performance is observational only (no uplift modelling / controlled experiments yet)
 - 🟡 Weather/temperature features not implemented (no verified provider configured)
-## Phase 6 — GenAI ⬜
+## Phase 6 — GenAI ✅ (backend; Claude provider not exercised against the live API — see notes)
+- ✅ Provider abstraction (`app/copilot/providers`): `anthropic` (official SDK, `claude-opus-5-5`, effort `medium`,
+  strict tool schemas, automatic prompt caching, server-side refusal fallback `fallbacks="default"`, typed error
+  mapping, structured JSON extraction) and `none` → deterministic **rule-based assistant** (English/Hindi/Hinglish
+  keyword router calling the same tools; labelled "not AI" in API responses)
+- ✅ Copilot tools (`app/copilot/tools.py`): 13 typed, tenant-scoped, permission-checked tools over the deterministic
+  services (sales summary, profitability, inventory, purchases, supplier comparison, forecast, expenses, promotions,
+  purchase recommendation, monthly report, price what-if, find product) + `propose_action`, which only creates a
+  *suggestion* (Recommendation, source `copilot`) awaiting approval. Tools offered = tools the role may call; every
+  call re-checked in the backend
+- ✅ Chat loop (max 6 model turns), history, citations (`source` of each tool result), append-only `ai_tool_calls`
+  audit (input, status ok/denied/invalid/error, output), non-read-only calls also in `audit_logs`
+- ✅ Safety: per-user rate limit, per-org monthly token budget, input sanitisation/length limit, system prompt treats
+  tool results and documents as untrusted data, provider errors returned as safe messages
+- ✅ Usage + cost ledger (`ai_usage_records`, append-only; cost from configured per-MTok prices incl. cache
+  read/write), Prometheus LLM metrics, `GET /copilot/usage`
+- ✅ Document intelligence (`app/documents`): upload (magic-byte type check, size limit, safe filename, SHA-256),
+  original preserved in object storage (local or S3; server-generated keys, write-once), download as attachment
+- ✅ Extraction: CSV/XLSX deterministic header mapping (no AI); PDF/images via AI structured output when configured;
+  without AI: PDF text-layer regex for header fields (low confidence), images → manual entry. Per-field confidence and
+  an append-only field history (`extracted_document_fields`: parser/ai/heuristic/user values)
+- ✅ Normalisation: supplier (GSTIN, then fuzzy name), products (previously approved mapping → supplier catalogue →
+  catalogue, with candidates), units (synonyms → unit codes, convertibility checked)
+- ✅ Validation: line maths, subtotal/GST/total reconciliation, missing fields, future/old dates, duplicate file,
+  duplicate invoice number (recorded or uploaded), GSTIN mismatch
+- ✅ Manual correction (audited, original extraction preserved), approval (`documents.approve` + `procurement.invoice`
+  / `suppliers.manage`) → purchase invoice through the normal procurement service (optional stock receipt), or
+  quotation + unverified supplier prices; every price keeps source + date; reject
+- ✅ Tests: scripted provider through the same interface (tool loop, audit, cost, history, permission denial even when
+  the model asks, propose-only, tenant scoping, budget/rate limit, provider errors), Anthropic adapter against a fake
+  SDK client (request shape, tool round trip, refusal, error mapping), strict-schema conformance, document flows
+- 🟡 **The Anthropic provider has not been run against the live API** (no credentials on the dev machine). To try it:
+  `ant auth login` (or set `ANTHROPIC_API_KEY`), then `LLM_PROVIDER=anthropic`
+- 🟡 Copilot answers are not streamed (single response per request); no Hindi-specific evaluation set yet
+- 🟡 No OCR without an AI provider (scanned PDFs/photos need manual entry); multi-page invoices > 20 pages are cut
 ## Phase 7 — Hybrid edge/cloud sync 🟡 (tables only: outbox/inbox/cursors/conflicts/edge_nodes)
 ## Phase 8 — Commercial & compliance 🟡 (GST config done; FSSAI/compliance centre/licensing/subscriptions pending)
 ## Phase 9 — Hardening ⬜
@@ -94,3 +128,5 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - Inventory turnover uses current stock value as a proxy for average inventory.
 - PDF reports use built-in Helvetica: Devanagari product names do not render in PDF yet (CSV/Excel are fine).
 - LightGBM needs `brew install libomp` on macOS (works in the Linux Docker image).
+- AI cost figures are estimates from configured prices (`LLM_COST_*`); update them when provider pricing changes.
+- Copilot conversations can be archived, not deleted (tool-call audit is append-only).

@@ -1,7 +1,10 @@
 from fastapi import APIRouter
 
 from app.analytics.router import router as analytics_router
+from app.audit.router import router as audit_router
+from app.copilot.router import router as copilot_router
 from app.customers.router import router as customers_router
+from app.documents.router import router as documents_router
 from app.expenses.router import router as expenses_router
 from app.identity.router import router as auth_router
 from app.intelligence.router import router as intelligence_router
@@ -35,5 +38,8 @@ for r in (
     analytics_router,
     reports_router,
     intelligence_router,
+    copilot_router,
+    documents_router,
+    audit_router,
 ):
     api_router.include_router(r)

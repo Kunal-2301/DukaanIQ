@@ -1,7 +1,9 @@
 """Import every ORM model so SQLAlchemy metadata (and Alembic autogenerate) sees the full schema."""
 
 from app.audit import models as audit_models  # noqa: F401
+from app.copilot import models as copilot_models  # noqa: F401
 from app.customers import models as customer_models  # noqa: F401
+from app.documents import models as document_models  # noqa: F401
 from app.expenses import models as expense_models  # noqa: F401
 from app.identity import models as identity_models  # noqa: F401
 from app.intelligence import models as intelligence_models  # noqa: F401

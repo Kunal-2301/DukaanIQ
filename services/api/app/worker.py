@@ -63,6 +63,19 @@ def generate_recommendations(org_id: str, store_id: str) -> dict:
     return out
 
 
+@celery_app.task(name="app.worker.extract_document")
+def extract_document(org_id: str, doc_id: str, user_id: str | None = None, tz: str = "Asia/Kolkata") -> dict:
+    from app.documents import service
+
+    with db().tenant_session(uuid.UUID(org_id)) as s:
+        doc = service.process(
+            s, uuid.UUID(org_id), uuid.UUID(doc_id), user_id=uuid.UUID(user_id) if user_id else None, tz=tz
+        )
+        status = doc.status
+    JOB_RUNS.labels(job="document_extract", outcome=status).inc()
+    return {"document_id": doc_id, "status": status}
+
+
 @celery_app.task(name="app.worker.nightly")
 def nightly() -> int:
     from app.organisations.models import Organisation, Store
