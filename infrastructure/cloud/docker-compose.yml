@@ -1,0 +1,226 @@
+# DukaanIQ cloud deployment on one VM (multi-tenant SaaS + sync hub for shops' local servers).
+#
+#   cp .env.cloud.example .env && cp app.env.example app.env     # fill in every secret
+#   docker compose build
+#   docker compose run --rm migrate                              # explicit step: migrations never run on start
+#   docker compose up -d                                         # add --profile bundled-db for an on-VM Postgres
+#   docker compose --profile monitoring up -d                    # Prometheus + Grafana (localhost-bound)
+#
+# Two env files: `.env` holds infrastructure secrets (compose interpolation only, never passed whole to the app);
+# `app.env` holds application settings (JWT secret, AI keys, S3, Sentry...). Runtime containers connect to Postgres
+# as the non-superuser app role (RLS applies); only `migrate` and `ops` receive the admin URL.
+name: dukaaniq-cloud
+
+x-app-image: &app-image
+  image: ${DUKAANIQ_IMAGE:-dukaaniq-api}:${DUKAANIQ_VERSION:-local}
+  build: { context: ../../services/api, target: runtime }
+
+x-ml-image: &ml-image
+  image: ${DUKAANIQ_IMAGE:-dukaaniq-api}:${DUKAANIQ_VERSION:-local}-ml
+  build: { context: ../../services/api, target: ml }
+
+x-runtime-env: &runtime-env
+  ENVIRONMENT: production
+  DEPLOYMENT_MODE: cloud
+  DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${APP_DB_USER:-dukaaniq_app}:${APP_DB_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-dukaaniq}}
+  DATABASE_ADMIN_URL: ""
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379/0
+  METRICS_TOKEN: ${METRICS_TOKEN:-}
+  LOG_JSON: "true"
+  CORS_ORIGINS: https://${DOMAIN:?set DOMAIN in .env}
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+x-db-dependency: &db-dependency
+  postgres: { condition: service_healthy, required: false }  # absent when the database is managed (RDS, Cloud SQL...)
+  redis: { condition: service_healthy }
+
+services:
+  proxy:
+    image: caddy:2.11.9
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+      MAX_UPLOAD: ${PROXY_MAX_BODY:-20MB}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [api]
+    restart: unless-stopped
+    logging: *logging
+
+  api:
+    <<: *app-image
+    env_file: [app.env]
+    environment:
+      <<: *runtime-env
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus-multiproc  # /metrics sums all uvicorn worker processes
+      FORWARDED_ALLOW_IPS: "*"  # not published: only the proxy (and our own containers) can reach it
+    command: >-
+      sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR" &&
+      exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --workers ${API_WORKERS:-2}'
+    volumes: [objectstore:/data/objects]
+    depends_on: *db-dependency
+    restart: unless-stopped
+    logging: *logging
+
+  worker:  # forecasts, recommendations, document extraction (ML image: LightGBM/CatBoost available)
+    <<: *ml-image
+    env_file: [app.env]
+    environment:
+      <<: *runtime-env
+      WORKER_METRICS_PORT: "9100"
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus-multiproc
+    command: >-
+      sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR" &&
+      exec celery -A app.worker.celery_app worker --loglevel=INFO --concurrency=${WORKER_CONCURRENCY:-2}'
+    volumes: [objectstore:/data/objects, models:/data/models]
+    depends_on: *db-dependency
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker.celery_app inspect ping -d celery@$$HOSTNAME --timeout 10 >/dev/null"]
+      interval: 60s
+      timeout: 30s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
+    logging: *logging
+
+  beat:  # the schedule (nightly intelligence, compliance reminders, licence check-in): exactly one instance
+    <<: *app-image
+    env_file: [app.env]
+    environment: *runtime-env
+    command: ["celery", "-A", "app.worker.celery_app", "beat", "--loglevel=INFO"]
+    volumes: [beat:/data/celery]
+    depends_on: *db-dependency
+    healthcheck: { disable: true }
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    restart: unless-stopped
+    logging: *logging
+
+  # Explicit, manual: docker compose run --rm migrate   (back up first: docker compose run --rm ops backup.sh)
+  migrate:
+    <<: *app-image
+    profiles: ["migrate"]
+    env_file: [app.env]
+    environment:
+      ENVIRONMENT: production
+      DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:-postgresql+psycopg://${POSTGRES_USER:-dukaaniq_admin}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-dukaaniq}}
+      APP_DB_USER: ${APP_DB_USER:-dukaaniq_app}  # role that receives table grants
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy, required: false }
+    healthcheck: { disable: true }
+
+  # Optional on-VM Postgres (docker compose --profile bundled-db ...). Prefer a managed database with backups + PITR.
+  postgres:
+    profiles: ["bundled-db"]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dukaaniq_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-dukaaniq}
+      APP_DB_USER: ${APP_DB_USER:-dukaaniq_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      CREATE_TEST_DATABASES: "false"
+    command: ["postgres", "-c", "shared_buffers=${PG_SHARED_BUFFERS:-512MB}", "-c", "max_connections=${PG_MAX_CONNECTIONS:-100}"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../docker/postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  # Backups / restore drills against whichever database DATABASE_ADMIN_URL points at:
+  #   docker compose run --rm ops backup.sh
+  #   docker compose run --rm ops verify-restore.sh dukaaniq --allow-drift
+  ops:
+    profiles: ["ops"]
+    image: postgres:17-alpine
+    environment:
+      PGHOST: ${PGHOST:-postgres}
+      PGPORT: ${PGPORT:-5432}
+      PGUSER: ${POSTGRES_USER:-dukaaniq_admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-}
+      PGDATABASE: ${POSTGRES_DB:-dukaaniq}
+      PGSSLMODE: ${PGSSLMODE:-prefer}
+      BACKUP_DIR: /backups
+      OBJECTS_DIR: /data/objects
+      RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    entrypoint: ["sh", "-c", 'script="$$1"; shift; exec sh "/scripts/$$script" "$$@"', "ops"]
+    volumes:
+      - ../scripts:/scripts:ro
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+      - objectstore:/data/objects
+
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v3.16.0
+    environment:
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        printf '%s' "$$METRICS_TOKEN" > /tmp/metrics_token &&
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+        --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    restart: unless-stopped
+    logging: *logging
+
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3001}:3000"]  # reach it over an SSH tunnel
+    volumes:
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on: [prometheus]
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  caddydata:
+  caddyconfig:
+  objectstore:
+  models:
+  beat:
+  redisdata:
+  pgdata:
+  promdata:
+  grafanadata:

@@ -1,0 +1,74 @@
+# Alert rules. They fire in Prometheus (http://localhost:9090/alerts); route them to e-mail/SMS/Slack by adding an
+# Alertmanager (see docs/DEPLOYMENT.md#monitoring).
+groups:
+  - name: dukaaniq-availability
+    rules:
+      - alert: DukaanIQApiDown
+        expr: up{job="dukaaniq-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "API {{ $labels.instance }} is not answering /metrics"
+          description: "Shops on the cloud cannot bill or sync. Check `docker compose ps` and the API logs."
+      - alert: DukaanIQWorkerDown
+        expr: up{job="dukaaniq-worker"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Background worker is down"
+          description: "Forecasts, recommendations, document extraction and nightly jobs are not running."
+      - alert: DukaanIQHighErrorRate
+        expr: |
+          sum(rate(dukaaniq_http_errors_total[5m]))
+            / clamp_min(sum(rate(dukaaniq_http_request_seconds_count[5m])), 1e-9) > 0.02
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 2% of API requests fail with 5xx"
+          description: "Look at the API logs (request_id in each line) and Sentry if configured."
+
+  - name: dukaaniq-pos
+    rules:
+      - alert: DukaanIQSlowBilling
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(dukaaniq_http_request_seconds_bucket{method="POST", route="/api/v1/sales"}[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "95th percentile bill save time above 1 s"
+          description: "Counter staff feel this directly. Check database load and slow queries."
+      - alert: DukaanIQPosFailures
+        expr: increase(dukaaniq_pos_failures_total[15m]) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: "POS sale submissions are failing ({{ $value }} in 15 min)"
+          description: "Reason label: {{ $labels.reason }}"
+
+  - name: dukaaniq-sync
+    rules:
+      - alert: DukaanIQSyncBacklog
+        expr: dukaaniq_sync_outbox_pending > 500
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "Local server {{ $labels.instance }} has {{ $value }} changes waiting for the cloud"
+          description: "Billing continues locally. Check internet, CLOUD_SYNC_URL, node credentials and /api/v1/sync/local-status."
+
+  - name: dukaaniq-jobs-ai
+    rules:
+      - alert: DukaanIQJobFailures
+        expr: sum by (task) (increase(dukaaniq_job_runs_total{outcome=~"error|failed|exception"}[1h])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Background job {{ $labels.task }} failed in the last hour"
+          description: "See worker logs. Business operations are unaffected; insights may be stale."
+      - alert: DukaanIQLlmErrors
+        expr: |
+          sum(rate(dukaaniq_llm_requests_total{outcome="error", provider!="rule_based"}[15m]))
+            / clamp_min(sum(rate(dukaaniq_llm_requests_total{provider!="rule_based"}[15m])), 1e-9) > 0.2
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 20% of AI provider calls fail"
+          description: "Check the provider key, model id, quota and /copilot/status. The assistant shows safe error messages meanwhile."

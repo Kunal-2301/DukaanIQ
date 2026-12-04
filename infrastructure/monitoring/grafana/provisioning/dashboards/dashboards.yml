@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: dukaaniq
+    folder: DukaanIQ
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

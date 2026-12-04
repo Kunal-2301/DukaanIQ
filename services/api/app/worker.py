@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 
-from celery import Celery
+from celery import Celery, signals
 from celery.schedules import crontab
 from sqlalchemy import select
 
@@ -24,6 +25,7 @@ celery_app.conf.update(
     timezone="Asia/Kolkata",
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    beat_schedule_filename=settings.celery_beat_schedule_file,
     beat_schedule={
         "nightly-intelligence": {"task": "app.worker.nightly", "schedule": crontab(hour=2, minute=30)},
         "daily-compliance-reminders": {"task": "app.worker.compliance_daily", "schedule": crontab(hour=6, minute=0)},
@@ -31,6 +33,7 @@ celery_app.conf.update(
     },
 )
 _db: Database | None = None
+FAILURE_OUTCOMES = ("error", "failed", "exception")  # the outcomes the job-failure alert counts
 
 
 def db() -> Database:
@@ -38,6 +41,47 @@ def db() -> Database:
     if _db is None:
         _db = Database(settings.database_url, pool_size=2, sync_role=settings.deployment_mode)
     return _db
+
+
+@signals.worker_ready.connect
+def _start_metrics_server(**_: object) -> None:
+    """Prometheus endpoint for job outcomes. Celery forks worker processes, so with PROMETHEUS_MULTIPROC_DIR set the
+    metrics of all children are aggregated (prometheus_client multiprocess mode)."""
+    port = get_settings().worker_metrics_port
+    if not port:
+        return
+    from prometheus_client import CollectorRegistry, start_http_server
+
+    # Zero-valued failure series for every task: Prometheus' increase() ignores a counter's first sample, so without
+    # them the first failure after a restart would never reach the job-failure alert.
+    for name in celery_app.tasks:
+        if name.startswith("app.worker."):
+            for outcome in FAILURE_OUTCOMES:
+                JOB_RUNS.labels(task=name.removeprefix("app.worker."), outcome=outcome)
+    if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        from prometheus_client import multiprocess
+
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry)
+        start_http_server(port, registry=registry)
+    else:
+        start_http_server(port)
+    log.info("worker metrics on :%s", port)
+
+
+@signals.worker_process_shutdown.connect
+def _mark_process_dead(pid: int | None = None, **_: object) -> None:
+    if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        from prometheus_client import multiprocess
+
+        multiprocess.mark_process_dead(pid or os.getpid())
+
+
+@signals.task_failure.connect
+def _count_task_exception(sender: object = None, **_: object) -> None:
+    """A task that raised (rather than recording its own outcome) still shows up in the job-failure alert."""
+    name = str(getattr(sender, "name", "unknown")).removeprefix("app.worker.")
+    JOB_RUNS.labels(task=name, outcome="exception").inc()
 
 
 @celery_app.task(name="app.worker.forecast")
@@ -53,7 +97,7 @@ def forecast(org_id: str, store_id: str, run_id: str | None = None, horizon: int
             run_id=uuid.UUID(run_id) if run_id else None,
             triggered_by="schedule" if run_id is None else "user",
         )
-        JOB_RUNS.labels(job="forecast", outcome=run.status).inc()
+        JOB_RUNS.labels(task="forecast", outcome=run.status).inc()
         return {"run_id": str(run.id), "status": run.status}
 
 
@@ -63,7 +107,7 @@ def generate_recommendations(org_id: str, store_id: str) -> dict:
 
     with db().tenant_session(uuid.UUID(org_id)) as s:
         out = engine.generate_all(s, uuid.UUID(org_id), uuid.UUID(store_id))
-    JOB_RUNS.labels(job="recommendations", outcome="error" if out["errors"] else "ok").inc()
+    JOB_RUNS.labels(task="recommendations", outcome="error" if out["errors"] else "ok").inc()
     return out
 
 
@@ -76,7 +120,7 @@ def extract_document(org_id: str, doc_id: str, user_id: str | None = None, tz: s
             s, uuid.UUID(org_id), uuid.UUID(doc_id), user_id=uuid.UUID(user_id) if user_id else None, tz=tz
         )
         status = doc.status
-    JOB_RUNS.labels(job="document_extract", outcome=status).inc()
+    JOB_RUNS.labels(task="extract_document", outcome=status).inc()
     return {"document_id": doc_id, "status": status}
 
 
@@ -101,7 +145,7 @@ def nightly() -> int:
                 generate_recommendations(org_id, store_id)
         except Exception:
             log.exception("nightly job failed for org %s", org_id)
-            JOB_RUNS.labels(job="nightly", outcome="error").inc()
+            JOB_RUNS.labels(task="nightly", outcome="error").inc()
     return len(pairs)
 
 
@@ -128,8 +172,8 @@ def compliance_daily() -> int:
                     refresh_alerts(s, org)
         except Exception:
             log.exception("compliance refresh failed for org %s", org_id)
-            JOB_RUNS.labels(job="compliance", outcome="error").inc()
-    JOB_RUNS.labels(job="compliance", outcome="ok").inc()
+            JOB_RUNS.labels(task="compliance", outcome="error").inc()
+    JOB_RUNS.labels(task="compliance", outcome="ok").inc()
     return len(org_ids)
 
 
@@ -145,5 +189,5 @@ def licence_refresh() -> str:
     with db().session() as s, httpx.Client() as client:
         st = licensing.refresh_if_due(s, client)
         s.commit()
-    JOB_RUNS.labels(job="licence_refresh", outcome=st["state"]).inc()
+    JOB_RUNS.labels(task="licence_refresh", outcome=st["state"]).inc()
     return st["state"]

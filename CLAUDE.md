@@ -97,6 +97,12 @@ cd apps/web && npm run dev                               # web on :3000
   returns or exports. Tests: `platform_user(client, admin_engine, role)` in conftest makes a staff account; settings can
   be monkeypatched (`monkeypatch.setattr(settings, "commercial_model", "licence")`). Plans created in tests must be
   deactivated afterwards (a default plan would start trials for every later test org).
+- FastAPI 0.165 keeps included routers nested: `scope["route"].path` lacks the include prefix (`/api/v1`). Use
+  `observability._route_template(request)` for labels. Prometheus reserves the label `job` (ours is `task`).
+- Metrics in multi-process servers: `PROMETHEUS_MULTIPROC_DIR` (compose clears it at start). Container paths must be
+  writable by uid 10001 (`/data/*`, `/tmp`); Celery beat uses `CELERY_BEAT_SCHEDULE_FILE`.
+- Deploy configs: `infrastructure/cloud` (Caddy + `app.env`), `infrastructure/edge`, `infrastructure/monitoring`.
+  Never leave real `.env`/`app.env` files there after a test run (gitignored, but delete them).
 - `dukaaniq_app` may only SELECT `alembic_version` (sync schema-rev check); grants are re-applied in `migrations/env.py`.
 
 ## Workflow rules

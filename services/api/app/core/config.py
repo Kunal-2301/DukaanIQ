@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6380/0"
     celery_always_eager: bool = False  # run background jobs inline (tests / single-process edge installs)
     jobs_inline: bool = False  # API runs forecast jobs synchronously instead of queueing
+    celery_beat_schedule_file: str = "celerybeat-schedule"  # must be writable by the worker (image: /data/celery/...)
 
     jwt_secret: str = "change-me-in-every-environment"  # noqa: S105 - dev default; refused in production by get_settings()
     jwt_algorithm: str = "HS256"
@@ -90,6 +91,8 @@ class Settings(BaseSettings):
     licensing_rate_limit_per_hour: int = 30  # per client IP on the public /licensing endpoints
 
     log_level: str = "INFO"
+    metrics_token: str = ""  # if set, GET /metrics requires "Authorization: Bearer <token>" (set it in production)
+    worker_metrics_port: int = 0  # Celery worker Prometheus endpoint (0 = off); multiprocess via PROMETHEUS_MULTIPROC_DIR
     log_json: bool = False
     sentry_dsn: str = ""
     otel_exporter_otlp_endpoint: str = ""

@@ -150,3 +150,89 @@ def test_sentry_initialises_with_a_dsn():  # type: ignore[no-untyped-def]
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr[-2000:]
+
+
+def test_metrics_endpoint_requires_the_token_when_one_is_set(client, settings, monkeypatch):  # type: ignore[no-untyped-def]
+    assert client.get("/metrics").status_code == 200  # no token configured (development)
+    monkeypatch.setattr(settings, "metrics_token", "scrape-secret")
+    assert client.get("/metrics").status_code == 401
+    assert client.get("/metrics", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    r = client.get("/metrics", headers={"Authorization": "Bearer scrape-secret"})
+    assert r.status_code == 200 and "dukaaniq_http_request_seconds" in r.text
+
+
+def test_edge_metrics_report_the_sync_backlog(client, settings, admin_engine, monkeypatch):  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(settings, "deployment_mode", "edge")
+    with admin_engine.connect() as c:
+        pending = c.execute(text("SELECT count(*) FROM sync_outbox WHERE status = 'pending'")).scalar()
+    body = client.get("/metrics").text
+    assert f"dukaaniq_sync_outbox_pending {float(pending)}" in body
+
+
+def test_worker_metrics_aggregate_forked_processes(tmp_path):  # type: ignore[no-untyped-def]
+    """The Celery worker serves job outcomes on WORKER_METRICS_PORT; in multiprocess mode the counts written by forked
+    children (simulated here by a second process) are summed, and task exceptions are counted."""
+    import os
+    import socket
+    import subprocess
+    import sys
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = {**os.environ, "PROMETHEUS_MULTIPROC_DIR": str(tmp_path), "WORKER_METRICS_PORT": str(port), "ENVIRONMENT": "test"}
+    child = "from app.core.observability import JOB_RUNS; JOB_RUNS.labels(task='forecast', outcome='completed').inc(2)"
+    subprocess.run([sys.executable, "-c", child], env=env, check=True, timeout=60)
+    parent = (
+        "import urllib.request; from app import worker;"
+        "worker._count_task_exception(sender=worker.extract_document);"
+        "worker._start_metrics_server();"
+        f"print(urllib.request.urlopen('http://127.0.0.1:{port}/metrics').read().decode())"
+    )
+    out = subprocess.run([sys.executable, "-c", parent], env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-2000:]
+    from prometheus_client.parser import text_string_to_metric_families
+
+    runs = {
+        (smp.labels["task"], smp.labels["outcome"]): smp.value
+        for fam in text_string_to_metric_families(out.stdout)
+        if fam.name == "dukaaniq_job_runs"
+        for smp in fam.samples
+        if smp.name == "dukaaniq_job_runs_total"
+    }
+    assert runs[("forecast", "completed")] == 2.0
+    assert runs[("extract_document", "exception")] == 1.0
+    # every task has zero-valued failure series from start-up, so the first failure is an increase the alert sees
+    assert runs[("nightly", "error")] == 0.0 and runs[("forecast", "failed")] == 0.0
+
+
+def test_api_metrics_sum_uvicorn_worker_processes(tmp_path):  # type: ignore[no-untyped-def]
+    """Cloud runs uvicorn --workers N with PROMETHEUS_MULTIPROC_DIR: whichever process answers the scrape reports
+    the total of all of them."""
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "PROMETHEUS_MULTIPROC_DIR": str(tmp_path), "ENVIRONMENT": "test"}
+    bump = "from app.core.observability import HTTP_ERRORS; HTTP_ERRORS.labels('/api/v1/sales').inc()"
+    for _ in range(2):  # two "worker processes"
+        subprocess.run([sys.executable, "-c", bump], env=env, check=True, timeout=60)
+    read = (
+        "from prometheus_client import generate_latest; from app.core.observability import _registry;"
+        "print(generate_latest(_registry()).decode())"
+    )
+    out = subprocess.run([sys.executable, "-c", read], env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert 'dukaaniq_http_errors_total{route="/api/v1/sales"} 2.0' in out.stdout
+
+
+def test_metric_labels_are_full_route_templates(client):  # type: ignore[no-untyped-def]
+    """Labels carry the full template (with /api/v1) and never ids: FastAPI reports nested routes relative to their
+    include prefix, which once dropped /api/v1 and broke the billing-latency alert (route="/api/v1/sales")."""
+    shop = make_business(client)
+    p = product(shop, "Label test soap", "40")
+    shop.get(f"/products/{p['id']}")
+    body = client.get("/metrics").text
+    assert 'route="/api/v1/products/{pid}"' in body
+    assert 'route="/api/v1/auth/register"' in body
+    assert p["id"] not in body

@@ -6,13 +6,24 @@ keep cardinality bounded and avoid leaking ids.
 
 from __future__ import annotations
 
+import hmac
 import logging
+import os
 import time
 import uuid
 
 import structlog
 from fastapi import FastAPI, Request, Response
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    REGISTRY,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+)
+from sqlalchemy import text
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from app.core.config import Settings
@@ -25,9 +36,10 @@ HTTP_LATENCY = Histogram(
 )
 HTTP_ERRORS = Counter("dukaaniq_http_errors_total", "HTTP 5xx responses", ["route"])
 SYNC_EVENTS = Counter("dukaaniq_sync_events_total", "Sync events processed", ["direction", "outcome"])
-SYNC_PENDING = Gauge("dukaaniq_sync_outbox_pending", "Pending outbox events on this node")
+SYNC_PENDING = Gauge("dukaaniq_sync_outbox_pending", "Pending outbox events on this node", multiprocess_mode="mostrecent")
 POS_FAILURES = Counter("dukaaniq_pos_failures_total", "Failed POS sale submissions", ["reason"])
-JOB_RUNS = Counter("dukaaniq_job_runs_total", "Background job runs", ["job", "outcome"])
+# label "task", not "job": Prometheus reserves "job" for the scrape job and would rename ours to exported_job
+JOB_RUNS = Counter("dukaaniq_job_runs_total", "Background job runs", ["task", "outcome"])
 ML_TRAINING = Counter("dukaaniq_ml_training_total", "Model training runs", ["model", "outcome"])
 LLM_REQUESTS = Counter("dukaaniq_llm_requests_total", "LLM provider calls", ["provider", "outcome"])
 LLM_TOKENS = Counter("dukaaniq_llm_tokens_total", "LLM tokens", ["provider", "kind"])
@@ -53,6 +65,21 @@ def configure_logging(settings: Settings) -> None:
     )
 
 
+def _route_template(request: Request) -> str:
+    """Route template for labels ("/api/v1/products/{product_id}"), never the raw path (ids, unbounded cardinality).
+
+    FastAPI keeps included routers nested, so the matched route's path is relative to the include prefixes
+    ("/products/{product_id}"). Include prefixes are static, so the leading segments of the actual path that the
+    template does not cover are exactly those prefixes."""
+    template = getattr(request.scope.get("route"), "path", None)
+    if not template:
+        return "unmatched"
+    parts = request.scope.get("path", "").split("/")
+    covered = template.count("/")
+    prefix = "/".join(parts[: len(parts) - covered]) if len(parts) > covered else ""
+    return prefix + template
+
+
 class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         rid = request.headers.get("x-request-id") or uuid.uuid4().hex
@@ -64,8 +91,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
             status = response.status_code
         finally:
-            route = request.scope.get("route")
-            template = getattr(route, "path", "unmatched")
+            template = _route_template(request)
             elapsed = time.perf_counter() - start
             HTTP_LATENCY.labels(request.method, template, str(status)).observe(elapsed)
             if status >= 500:
@@ -78,12 +104,42 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         return response
 
 
+def _update_outbox_gauge(app: FastAPI) -> None:
+    """On a local server, report the bills/changes still waiting to reach the cloud (all businesses on the node)."""
+    db = getattr(app.state, "db", None)
+    if db is None:
+        return
+    try:
+        with db.system_session() as s:
+            SYNC_PENDING.set(s.execute(text("SELECT count(*) FROM sync_outbox WHERE status = 'pending'")).scalar() or 0)
+    except Exception:  # metrics must never fail the scrape
+        structlog.get_logger("metrics").warning("metrics.outbox_query_failed")
+
+
+def _registry() -> CollectorRegistry:
+    """Several uvicorn worker processes (cloud: --workers N) share PROMETHEUS_MULTIPROC_DIR; a scrape reaching any of
+    them then reports the sum over all of them instead of one process' share."""
+    if not os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        return REGISTRY
+    from prometheus_client import multiprocess
+
+    registry = CollectorRegistry()
+    multiprocess.MultiProcessCollector(registry)
+    return registry
+
+
 def install_observability(app: FastAPI, settings: Settings) -> None:
     app.add_middleware(RequestContextMiddleware)
 
     @app.get("/metrics", include_in_schema=False)
-    def metrics() -> Response:
-        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+    def metrics(request: Request) -> Response:
+        if settings.metrics_token and not hmac.compare_digest(
+            request.headers.get("authorization", ""), f"Bearer {settings.metrics_token}"
+        ):
+            return Response(status_code=401)
+        if settings.deployment_mode == "edge":
+            _update_outbox_gauge(app)
+        return Response(generate_latest(_registry()), media_type=CONTENT_TYPE_LATEST)
 
     if settings.sentry_dsn:
         import sentry_sdk

@@ -1,0 +1,94 @@
+# promtool unit tests for alerts.yml:
+#   docker run --rm --entrypoint promtool -v "$PWD:/cfg:ro" -w /cfg prom/prometheus:v3.16.0 test rules alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: api down for 2 minutes fires, a blip does not
+    interval: 1m
+    input_series:
+      - series: 'up{job="dukaaniq-api", instance="api:8000"}'
+        values: "1 0 0 0 0"
+      - series: 'up{job="dukaaniq-worker", instance="worker:9100"}'
+        values: "1 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: DukaanIQApiDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: DukaanIQApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: dukaaniq-api, instance: "api:8000" }
+            exp_annotations:
+              summary: "API api:8000 is not answering /metrics"
+              description: "Shops on the cloud cannot bill or sync. Check `docker compose ps` and the API logs."
+      - eval_time: 4m
+        alertname: DukaanIQWorkerDown
+        exp_alerts: []
+
+  - name: sync backlog only after 30 minutes above 500
+    interval: 5m
+    input_series:
+      - series: 'dukaaniq_sync_outbox_pending{instance="edge-1"}'
+        values: "10 600 700 800 900 1000 1100 1200"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DukaanIQSyncBacklog
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: DukaanIQSyncBacklog
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: edge-1 }
+            exp_annotations:
+              summary: "Local server edge-1 has 1200 changes waiting for the cloud"
+              description: "Billing continues locally. Check internet, CLOUD_SYNC_URL, node credentials and /api/v1/sync/local-status."
+
+  - name: 5xx above 2% of traffic
+    interval: 1m
+    input_series:
+      - series: 'dukaaniq_http_request_seconds_count{route="/api/v1/sales", method="POST", status="200"}'
+        values: "0+100x20"
+      - series: 'dukaaniq_http_errors_total{route="/api/v1/sales"}'
+        values: "0+5x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DukaanIQHighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "More than 2% of API requests fail with 5xx"
+              description: "Look at the API logs (request_id in each line) and Sentry if configured."
+
+  - name: job exceptions and failed runs alert, successful runs do not
+    interval: 5m
+    input_series:
+      - series: 'dukaaniq_job_runs_total{task="forecast", outcome="completed"}'
+        values: "0+3x12"
+      - series: 'dukaaniq_job_runs_total{task="extract_document", outcome="exception"}'
+        values: "0 0 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DukaanIQJobFailures
+        exp_alerts:
+          - exp_labels: { severity: warning, task: extract_document }
+            exp_annotations:
+              summary: "Background job extract_document failed in the last hour"
+              description: "See worker logs. Business operations are unaffected; insights may be stale."
+
+  - name: the rule-based assistant never counts toward AI provider errors
+    interval: 1m
+    input_series:
+      - series: 'dukaaniq_llm_requests_total{provider="openai", outcome="ok"}'
+        values: "0+10x30"
+      - series: 'dukaaniq_llm_requests_total{provider="openai", outcome="error"}'
+        values: "0+5x30"
+      - series: 'dukaaniq_llm_requests_total{provider="rule_based", outcome="ok"}'
+        values: "0+100x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DukaanIQLlmErrors
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "More than 20% of AI provider calls fail"
+              description: "Check the provider key, model id, quota and /copilot/status. The assistant shows safe error messages meanwhile."

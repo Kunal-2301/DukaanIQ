@@ -180,7 +180,30 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - ✅ Support requests: business ↔ platform conversation (append-only messages), statuses, tenant-isolated
 - 🟡 No payment gateway (admin records payments); reminders are in-app only (no SMS/WhatsApp/email); FSSAI numbers are
   format-checked, not looked up on FoSCoS (no official API integrated); admin UI is part of the frontend (pending)
-## Phase 9 — Hardening ⬜
+## Phase 9 — Hardening 🟡 (in progress)
+- ✅ API image (`services/api/Dockerfile`): multi-stage, non-root (uid 10001), `runtime` and `ml` targets, health
+  check; mypy clean (138 files) incl. `possibly-undefined`; fixed: sentry-sdk 3 startup crash with SENTRY_DSN,
+  None divide in extraction, product cost regression (see below)
+- ✅ Backups (`infrastructure/scripts/backup.sh`, `restore.sh`, `verify-restore.sh`): checksummed, atomic, retention;
+  the recovery drill restores into a scratch DB and checks schema rev, RLS, triggers, grants, row counts and
+  ledger consistency. Run on the dev DB, the test DB and the cloud stack: RECOVERABLE
+- ✅ Local (edge) server package (`infrastructure/edge/`): compose with Postgres, one-shot migrate, API (no Redis,
+  inline jobs), sync agent, backup loop; `upgrade.sh` (backup, migrate, health check, rollback); smoke test proved
+  offline billing with POS retry dedup and exactly-once arrival on the cloud
+- ✅ Monitoring (`infrastructure/monitoring/`): Prometheus + 8 alert rules (unit-tested with promtool) + Grafana
+  dashboard, compose profile `monitoring`. `/metrics` bearer token (`METRICS_TOKEN`), labels are full route
+  templates, multiprocess aggregation for uvicorn workers and Celery children, worker metrics endpoint, task
+  exceptions counted, edge outbox gauge. Verified live: scrape with token, a failing task fired the job alert
+- ✅ Cloud deployment (`infrastructure/cloud/`): Caddy (automatic TLS, security headers, `/metrics` not public,
+  client `X-Forwarded-For` not trusted), API (N uvicorn workers), ML worker, single beat, Redis with password,
+  optional bundled Postgres, explicit `migrate` step, ops (backup/drill), monitoring. Verified on this machine with
+  DOMAIN=localhost: TLS, headers, migrations, spoofed-IP login rate limit still 429, scrape, backup + drill.
+  Not verified: a real domain/Let's Encrypt, managed Postgres (role setup documented), S3 in production
+- Fixed while hardening: Celery beat could not write its schedule file in the container (nightly jobs never ran
+  there); the image trusted `X-Forwarded-For` from any client (LAN devices could dodge login rate limits on edge);
+  the job metric label `job` clashed with Prometheus' own; product reads showed the last stock row's average cost
+  for every product (regression from the typing pass), now covered by a test
+- ⬜ Security test pass, performance test, CI workflows, demo seed, documentation set
 ## Frontend ⬜
 
 ## Known limitations / decisions

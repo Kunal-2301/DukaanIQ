@@ -1,0 +1,46 @@
+# DukaanIQ reverse proxy. Caddy obtains and renews the TLS certificate for {$DOMAIN} automatically (ports 80/443 must
+# reach this VM and DNS must point at it). DOMAIN=localhost uses Caddy's internal CA (local testing only).
+{
+	email {$ACME_EMAIL}
+	# Caddy replaces any client-sent X-Forwarded-For with the real peer address, and the API trusts only that, so
+	# clients cannot pick their own IP (login rate limits are per IP). If this VM sits behind a cloud load balancer,
+	# add its address range here, for example: servers { trusted_proxies static 10.0.0.0/16 }
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	request_body {
+		max_size {$MAX_UPLOAD}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Internal endpoints are never public: Prometheus scrapes /metrics on the private network.
+	handle /metrics* {
+		respond 404
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000 {
+			health_uri /health/live
+			health_interval 15s
+		}
+	}
+
+	handle /health/* {
+		reverse_proxy api:8000
+	}
+
+	# Web app (owner dashboard, POS, admin)
+	handle {
+		reverse_proxy web:3000
+	}
+}

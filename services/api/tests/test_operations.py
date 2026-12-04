@@ -506,3 +506,26 @@ def test_customer_credit_loyalty_privacy(kirana: Api):
     assert anon["phone"] is None and anon["name"] is None
     assert kirana.get(f"/sales/{sale['id']}")["customer_name"] is None
     assert kirana.get(f"/sales/{sale['id']}")["grand_total"] == "500.00"  # financial record intact
+
+
+def test_product_reads_show_each_products_own_cost(client):  # type: ignore[no-untyped-def]
+    """Regression: attach_stock read the loop variable of the previous loop, so every product showed the cost of the
+    last stock row (or the request crashed when the store had none)."""
+    api = make_business(client, "retail")
+    fresh = product(api, "No stock yet", "10")
+    assert api.get(f"/products/{fresh['id']}")["avg_cost"] is None  # crashed before the fix
+    cheap, dear = product(api, "Cheap", "20"), product(api, "Dear", "500")
+    api.post(
+        "/inventory/opening",
+        {
+            "items": [
+                {"product_id": cheap["id"], "qty": "5", "unit_cost": "12"},
+                {"product_id": dear["id"], "qty": "2", "unit_cost": "350"},
+            ]
+        },
+        expected=201,
+    )
+    costs = {p["name"]: p["avg_cost"] for p in api.get("/products", params={"limit": 50})["items"]}
+    assert Decimal(costs["Cheap"]) == Decimal("12") and Decimal(costs["Dear"]) == Decimal("350")
+    assert costs["No stock yet"] is None
+    assert Decimal(api.get(f"/products/{cheap['id']}")["avg_cost"]) == Decimal("12")

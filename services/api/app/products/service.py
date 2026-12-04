@@ -314,7 +314,7 @@ def attach_stock(db: Session, products: list[Product], store_id: uuid.UUID | Non
         if p.track_inventory and store_id:
             found = levels.get(p.id)
             o.stock_qty = found.qty_on_hand if found else Decimal("0")
-            o.avg_cost = lvl.avg_cost if lvl else None
+            o.avg_cost = found.avg_cost if found else None
         out.append(o)
     return out
 

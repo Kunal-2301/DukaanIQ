@@ -31,15 +31,19 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --extra 
 
 FROM python:${PYTHON_VERSION}-slim AS runtime-base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" \
-    STORAGE_LOCAL_PATH=/data/objects MODEL_ARTIFACT_PATH=/data/models
+    STORAGE_LOCAL_PATH=/data/objects MODEL_ARTIFACT_PATH=/data/models \
+    CELERY_BEAT_SCHEDULE_FILE=/data/celery/celerybeat-schedule
 RUN groupadd --system --gid 10001 dukaaniq \
  && useradd --system --uid 10001 --gid dukaaniq --home-dir /app --shell /usr/sbin/nologin dukaaniq \
- && mkdir -p /data/objects /data/models && chown -R dukaaniq:dukaaniq /data
+ && mkdir -p /data/objects /data/models /data/celery && chown -R dukaaniq:dukaaniq /data
 WORKDIR /app
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
   CMD ["python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/live',timeout=4).status==200 else 1)"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# X-Forwarded-For is trusted only from FORWARDED_ALLOW_IPS (uvicorn's default: 127.0.0.1). Behind the cloud reverse
+# proxy set it to the proxy; on a shop's local server clients connect directly, so it must stay unset there
+# (otherwise any device on the LAN could pick its own IP and sidestep the per-IP login rate limit).
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
 
 FROM runtime-base AS ml
 # LightGBM needs the OpenMP runtime.
