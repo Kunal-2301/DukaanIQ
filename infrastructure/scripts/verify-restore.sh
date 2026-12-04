@@ -14,6 +14,7 @@ here=$(dirname "$0")
 work=$(mktemp -d)
 scratch="${SRC}_restore_check"
 fail=0
+# shellcheck disable=SC2329  # invoked by the EXIT trap below
 cleanup() { rm -rf "$work"; [ "$keep" -eq 1 ] || dropdb --if-exists --no-password "$scratch" 2>/dev/null || true; }
 trap cleanup EXIT
 

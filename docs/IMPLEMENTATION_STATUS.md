@@ -216,7 +216,12 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - ✅ Performance (`docs/PERFORMANCE.md`, `python -m app.scripts.perf`, `pytest -m perf`): bill save p50 20 ms /
   p95 26 ms; 4 counters on one store p95 86 ms at 56 bills/s; lookups ~7 ms; sync drain ~600 events/s (50 bills/s).
   Laptop + Docker only; large histories, real networks and small edge hardware not measured yet
-- ⬜ CI workflows, demo seed, documentation set
+- 🟡 CI (`.github/workflows/ci.yml`): lint + mypy, tests on compose Postgres/Redis, backup + recovery drill,
+  pip-audit, both images (non-root + import check), promtool rule tests, Caddyfile, compose files from the example
+  env files, shellcheck. Validated with actionlint and every step's commands run locally; **never run on GitHub**
+  (nothing is pushed). `deploy.yml`: manual, approval-gated (GitHub environment), GHCR images, SSH: backup ->
+  migrate -> restart -> health check. Not exercised against a server. Frontend jobs come with the frontend
+- ⬜ Demo seed, documentation set
 ## Frontend ⬜
 
 ## Known limitations / decisions

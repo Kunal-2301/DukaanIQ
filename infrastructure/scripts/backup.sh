@@ -41,7 +41,12 @@ done > "$tmp/row_counts.csv"
   echo "schema_rev=$(cat "$tmp/schema_rev")"
   echo "pg_dump=$(pg_dump --version)"
 } > "$tmp/meta.txt"
-(cd "$tmp" && sha256sum db.dump $( [ -f objects.tar.gz ] && echo objects.tar.gz ) schema_rev row_counts.csv meta.txt > SHA256SUMS)
+(
+  cd "$tmp"
+  set -- db.dump schema_rev row_counts.csv meta.txt
+  [ -f objects.tar.gz ] && set -- "$@" objects.tar.gz
+  sha256sum "$@" > SHA256SUMS
+)
 
 mv "$tmp" "$final"
 trap - EXIT

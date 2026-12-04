@@ -27,7 +27,12 @@ if [ "${1:-}" = "rollback" ]; then
   dc run --rm --entrypoint sh backup /scripts/restore.sh "$2" dukaaniq --replace --objects-dir /tmp/objects-restore
   setver "$3"
   dc up -d api sync-agent
-  wait_healthy && echo "rollback: running $3" || { echo "rollback: API not healthy - check 'docker compose logs api'"; exit 1; }
+  if wait_healthy; then
+    echo "rollback: running $3"
+  else
+    echo "rollback: API not healthy - check 'docker compose logs api'"
+    exit 1
+  fi
   exit 0
 fi
 

@@ -1,0 +1,90 @@
+# Manual, gated deployment of the cloud stack (infrastructure/cloud) to one VM over SSH.
+#
+# NOT YET EXERCISED against a real server: review it before the first use. Requirements:
+#   * a GitHub environment named "production" with required reviewers (the approval gate)
+#   * secrets on that environment: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
+#   * on the VM: this repository checked out at DEPLOY_PATH (default /opt/dukaaniq), Docker, and
+#     infrastructure/cloud/.env + app.env filled in (they never leave the server)
+# Steps: build + push images to GHCR, then on the VM: backup, pull images, migrate, restart, health check.
+name: Deploy (cloud)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref (tag or commit) to deploy
+        required: true
+      run_migrations:
+        description: Apply database migrations (a backup is taken first)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - id: meta
+        run: echo "tag=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: services/api
+          target: runtime
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/dukaaniq-api:${{ steps.meta.outputs.tag }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: services/api
+          target: ml
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/dukaaniq-api:${{ steps.meta.outputs.tag }}-ml
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production  # required reviewers approve here
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/dukaaniq-api
+      MIGRATE: ${{ inputs.run_migrations }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/dukaaniq' }}
+    steps:
+      - name: SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Deploy
+        run: |
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            "IMAGE='$IMAGE' TAG='$TAG' MIGRATE='$MIGRATE' DEPLOY_PATH='$DEPLOY_PATH' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$DEPLOY_PATH/infrastructure/cloud"
+          export DUKAANIQ_IMAGE="$IMAGE" DUKAANIQ_VERSION="$TAG"
+          docker compose pull api worker beat
+          docker compose run --rm ops backup.sh
+          if [ "$MIGRATE" = "true" ]; then docker compose run --rm migrate; fi
+          docker compose up -d --no-build
+          for i in $(seq 1 30); do
+            if docker compose exec -T api python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health/ready')"; then
+              echo "healthy: $TAG"; exit 0
+            fi
+            sleep 5
+          done
+          echo "API not healthy after deploy; previous version: see 'docker image ls' and docs/DEPLOYMENT.md#rollback" >&2
+          exit 1
+          REMOTE
