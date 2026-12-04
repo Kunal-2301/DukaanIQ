@@ -80,16 +80,30 @@ def sanitise(text: str) -> str:
     return text
 
 
-def system_prompt(sc: StoreContext) -> str:
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+
+
+def reply_script_rule(text: str) -> str:
+    """Deterministic language hint for the current message (smaller models drift into Hindi script otherwise)."""
+    if _DEVANAGARI.search(text):
+        return "The user's latest message is in Devanagari script: reply in Hindi, in Devanagari."
+    return (
+        "The user's latest message is in Latin script: reply in Latin script only (English if they wrote English, "
+        "Hinglish if they wrote Hindi in Latin letters). Do not use Devanagari."
+    )
+
+
+def system_prompt(sc: StoreContext, user_text: str = "") -> str:
     org = sc.auth.org
     tz = org.timezone if org else "Asia/Kolkata"
-    return SYSTEM_PROMPT.format(
+    base = SYSTEM_PROMPT.format(
         business=org.name if org else "",
         business_type=org.business_type if org else "",
         store=sc.store.name,
         today=dt.datetime.now(ZoneInfo(tz)).date().isoformat(),
         tz=tz,
     )
+    return f"{base}\n{reply_script_rule(user_text)}" if user_text else base
 
 
 # ------------------------------------------------------------------------------------------------ conversations
@@ -249,7 +263,7 @@ def chat(
     db.flush()
 
     specs = toolbox.tool_specs(sc)
-    system = system_prompt(sc)
+    system = system_prompt(sc, text)
     msgs = provider.start(history, text)
     total = Usage()
     tools_used: list[str] = []
