@@ -82,7 +82,8 @@ ignore = ["S101", "B008", "RUF012", "S311", "RUF001", "RUF002", "RUF003", "UP046
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -m 'not perf'"
+markers = ["perf: measurements, excluded by default (uv run pytest -m perf -s)"]
 filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.mypy]

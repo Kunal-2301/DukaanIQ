@@ -451,3 +451,32 @@ def test_10_push_rejected_as_too_large_is_split(world, edge):  # type: ignore[no
     assert sum(1 for _, status in pushes if status == 200) >= 3
     assert len(cloud.get("/sales")["items"]) == before + 3
     agent.batch = DEFAULT_BATCH
+
+
+@pytest.mark.perf
+def test_11_sync_throughput(world, edge):  # type: ignore[no-untyped-def]
+    """Measurement: bills made offline on the local server, then drained to the cloud by one agent run."""
+    local, net, agent = edge_login(edge, world), world["net"], world["agent"]
+    bills = int(os.environ.get("PERF_BILLS", "300"))
+    ids = [world["biscuit"]["id"], world["tea"]["id"]]
+    total = str(sum(float(local.get(f"/products/{pid}")["selling_price"]) for pid in ids))  # prices change in test_03
+    net.down = True
+    t0 = time.perf_counter()
+    for i in range(bills):
+        line = [{"product_id": pid, "qty": "1"} for pid in ids]
+        sell(local, line, [{"method": "cash", "amount": total}], client_txn_id=f"perf-{uuid.uuid4()}-{i}")
+    billing = time.perf_counter() - t0
+    events = outbox(edge, "SELECT count(*), 0 FROM sync_outbox WHERE status = 'pending'")
+    pending = next(iter(events))
+    net.down = False
+    with edge["admin"].begin() as c:
+        c.execute(text("UPDATE sync_outbox SET next_attempt_at = now()"))
+    t0 = time.perf_counter()
+    r = agent.run_once()
+    drain = time.perf_counter() - t0
+    assert r["ok"] and r["sent"] == pending, r
+    print(
+        f"\nSYNC PERF: {bills} offline bills in {billing:.1f}s ({bills / billing:.0f}/s, local); "
+        f"{pending} outbox events pushed + applied in {drain:.1f}s = {pending / drain:.0f} events/s, "
+        f"{bills / drain:.0f} bills/s"
+    )
