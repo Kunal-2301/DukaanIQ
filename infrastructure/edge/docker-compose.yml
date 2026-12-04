@@ -1,0 +1,103 @@
+# DukaanIQ local business server: one per shop, on the shop's LAN. POS devices talk only to this server; it keeps
+# billing when the internet is down and synchronises with the cloud when it is back (docs/SYNC_DESIGN.md).
+#
+#   cp .env.edge.example .env   # fill in passwords, JWT secret, node id/secret from the cloud
+#   docker compose up -d --build
+#   docker compose ps            # all services healthy
+# Upgrades: ./upgrade.sh <version>   Backups: daily into ${EDGE_BACKUP_DIR} (put it on a USB disk / NAS).
+name: dukaaniq-edge
+
+x-image: &image
+  image: ${DUKAANIQ_IMAGE:-dukaaniq-api}:${DUKAANIQ_VERSION:-local}
+  build: { context: ../../services/api, target: runtime }
+
+x-logging: &logging
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+x-env: &env
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  DEPLOYMENT_MODE: edge
+  DATABASE_URL: postgresql+psycopg://dukaaniq_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD}@postgres:5432/dukaaniq
+  DATABASE_ADMIN_URL: postgresql+psycopg://dukaaniq_admin:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/dukaaniq
+  REDIS_URL: ""            # no Redis on the local server: rate limits fall back to in-process counters
+  JOBS_INLINE: "true"
+  CELERY_ALWAYS_EAGER: "true"
+  STORAGE_LOCAL_PATH: /data/objects
+  DB_POOL_SIZE: "5"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      POSTGRES_USER: dukaaniq_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: dukaaniq
+      APP_DB_USER: dukaaniq_app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+      CREATE_TEST_DATABASES: "false"
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=50", "-c", "synchronous_commit=on"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../docker/postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dukaaniq_admin -d dukaaniq"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  migrate:  # one-shot: brings the local schema to this release's revision (must match the cloud's for sync)
+    <<: [*image, *logging]
+    restart: "no"
+    env_file: [.env]
+    environment: *env
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: [*image, *logging]
+    restart: unless-stopped
+    env_file: [.env]
+    environment: *env
+    ports: ["${EDGE_BIND_ADDRESS:-0.0.0.0}:${EDGE_API_PORT:-8000}:8000"]
+    volumes: [objects:/data/objects]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  sync-agent:
+    <<: [*image, *logging]
+    restart: unless-stopped
+    env_file: [.env]
+    environment: *env
+    command: ["python", "-m", "app.sync.agent"]
+    healthcheck:  # no HTTP port: sync health is reported by the API at /api/v1/sync/local-status
+      disable: true
+    depends_on:
+      api: { condition: service_healthy }
+
+  backup:  # daily backup with retention; restore with ../scripts/restore.sh (see docs/DEPLOYMENT.md)
+    image: postgres:17-alpine
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      PGHOST: postgres
+      PGUSER: dukaaniq_admin
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      PGDATABASE: dukaaniq
+      BACKUP_DIR: /backups
+      OBJECTS_DIR: /data/objects
+      RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      INTERVAL: ${BACKUP_INTERVAL_SECONDS:-86400}
+    entrypoint: ["sh", "-c", 'while true; do sh /scripts/backup.sh || echo "backup: FAILED"; sleep "$$INTERVAL"; done']
+    volumes:
+      - ../scripts:/scripts:ro
+      - ${EDGE_BACKUP_DIR:-./backups}:/backups
+      - objects:/data/objects:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  objects:

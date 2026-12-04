@@ -75,6 +75,29 @@ services:
     ports: ["${WEB_PORT:-3000}:3000"]
     depends_on: [api]
 
+  # Backups, restores and the recovery test (postgres image, so pg_dump matches the server):
+  #   docker compose --profile ops run --rm ops backup.sh
+  #   docker compose --profile ops run --rm ops restore.sh /backups/<timestamp> dukaaniq_restored
+  #   docker compose --profile ops run --rm ops verify-restore.sh dukaaniq --allow-drift
+  ops:
+    profiles: ["ops"]
+    image: postgres:17-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-dukaaniq_admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-dukaaniq_admin_dev}
+      PGDATABASE: ${POSTGRES_DB:-dukaaniq}
+      BACKUP_DIR: /backups
+      OBJECTS_DIR: /data/objects
+      RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    entrypoint: ["sh", "-c", 'script="$$1"; shift; exec sh "/scripts/$$script" "$$@"', "ops"]
+    volumes:
+      - ./infrastructure/scripts:/scripts:ro
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+      - objectstore:/data/objects
+    depends_on:
+      postgres: { condition: service_healthy }
+
   mlflow:
     profiles: ["ml"]
     image: ghcr.io/mlflow/mlflow:v2.22.0

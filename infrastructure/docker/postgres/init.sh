@@ -14,8 +14,13 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-S
   END
   \$\$;
   GRANT CONNECT ON DATABASE ${POSTGRES_DB} TO ${APP_USER};
+SQL
+# Test databases only on development machines (set CREATE_TEST_DATABASES=false on local business servers / cloud).
+if [ "${CREATE_TEST_DATABASES:-true}" = "true" ]; then
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-SQL
   SELECT 'CREATE DATABASE dukaaniq_test OWNER ${POSTGRES_USER}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'dukaaniq_test')\gexec
   SELECT 'CREATE DATABASE dukaaniq_test_cloud OWNER ${POSTGRES_USER}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'dukaaniq_test_cloud')\gexec
   GRANT CONNECT ON DATABASE dukaaniq_test TO ${APP_USER};
   GRANT CONNECT ON DATABASE dukaaniq_test_cloud TO ${APP_USER};
 SQL
+fi

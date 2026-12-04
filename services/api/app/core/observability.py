@@ -37,6 +37,9 @@ LLM_LATENCY = Histogram("dukaaniq_llm_latency_seconds", "LLM call latency", ["pr
 def configure_logging(settings: Settings) -> None:
     level = getattr(logging, settings.log_level.upper(), logging.INFO)
     logging.basicConfig(level=level, format="%(message)s")
+    # HTTP client libraries log every request at INFO (the sync agent polls every few seconds): keep them quiet.
+    for noisy in ("httpx", "httpcore", "httpx2"):
+        logging.getLogger(noisy).setLevel(max(level, logging.WARNING))
     processors: list = [
         structlog.contextvars.merge_contextvars,
         structlog.processors.add_log_level,
