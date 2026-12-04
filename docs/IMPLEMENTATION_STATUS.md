@@ -114,7 +114,30 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   `ant auth login` (or set `ANTHROPIC_API_KEY`), then `LLM_PROVIDER=anthropic`
 - 🟡 Copilot answers are not streamed (single response per request); no Hindi-specific evaluation set yet
 - 🟡 No OCR without an AI provider (scanned PDFs/photos need manual entry); multi-page invoices > 20 pages are cut
-## Phase 7 — Hybrid edge/cloud sync 🟡 (tables only: outbox/inbox/cursors/conflicts/edge_nodes)
+## Phase 7 — Hybrid edge/cloud sync ✅ (design: `docs/SYNC_DESIGN.md`)
+- ✅ Same codebase runs as cloud or local business server (`DEPLOYMENT_MODE=edge`); POS talks only to the local server
+- ✅ Change capture by Postgres row trigger (`sync_capture()`) on 64 tables → edge `sync_outbox` / cloud `change_log`
+  (per-org advisory lock keeps positions in commit order); rows travel as Postgres JSON text, applied via
+  `jsonb_populate_record` (no float conversion)
+- ✅ Authority per table (`app/sync/policy.py`): central (cloud only; edge DB refuses writes → 403
+  `managed_centrally`), cfg (cloud wins, conflict recorded), tx (edge authoritative, never overwritten, conflicts held
+  for review), state (edge wins: stock levels, bill counters, batches)
+- ✅ Single-writer guard: cloud refuses sales/voids/returns/stock movements/POs for stores run by an edge node
+  (`409 store_managed_by_edge`)
+- ✅ Node registration/revocation (hashed secret shown once, audited), schema-revision check, org/store scoping of
+  every pushed row
+- ✅ Push: whole source transactions, dependency-ordered groups in savepoints, inbox idempotency (`replayed` outcome),
+  whole-group rejection, retry/defer on DB errors; customer aggregates recomputed from ledgers on the cloud
+- ✅ Pull: bootstrap snapshot (org config + members incl. password hashes for offline login + this store's stock
+  state), incremental change stream (no echo to the origin node)
+- ✅ Agent (`python -m app.sync.agent`): exponential backoff with jitter at the queue head, dead-lettering after 20
+  attempts, heartbeat; `/sync/local-status`, `/sync/nodes` health, `/sync/conflicts` + resolve; Prometheus metrics
+- ✅ Tests with two real Postgres databases, incl. a **real disconnect/reconnect** (cloud as a uvicorn process stopped
+  and restarted mid-business): offline bills arrive exactly once, stock and credit balances match
+- 🟡 Offline POS *device* queue (PWA, if the LAN/local server is unreachable) is frontend work, not built yet
+- 🟡 Known limits (see SYNC_DESIGN.md): inter-branch transfers between two edge stores, cloud-only expenses/invoices
+  not visible in local reports, cross-branch customer aggregates eventually consistent, edge restore from an old
+  backup needs re-bootstrap, edge compose/packaging in Phase 9
 ## Phase 8 — Commercial & compliance 🟡 (GST config done; FSSAI/compliance centre/licensing/subscriptions pending)
 ## Phase 9 — Hardening ⬜
 ## Frontend ⬜

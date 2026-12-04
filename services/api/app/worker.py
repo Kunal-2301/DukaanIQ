@@ -32,7 +32,7 @@ _db: Database | None = None
 def db() -> Database:
     global _db
     if _db is None:
-        _db = Database(settings.database_url, pool_size=2)
+        _db = Database(settings.database_url, pool_size=2, sync_role=settings.deployment_mode)
     return _db
 
 

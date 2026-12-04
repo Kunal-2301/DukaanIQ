@@ -18,6 +18,7 @@ from app.reports.router import router as reports_router
 from app.restaurant.router import router as restaurant_router
 from app.sales.router import router as sales_router
 from app.suppliers.router import router as suppliers_router
+from app.sync.router import router as sync_router
 from app.tax.router import router as tax_router
 
 api_router = APIRouter()
@@ -41,5 +42,6 @@ for r in (
     copilot_router,
     documents_router,
     audit_router,
+    sync_router,
 ):
     api_router.include_router(r)

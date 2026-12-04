@@ -34,14 +34,17 @@ def register_org_init_hook(fn: OrgInitHook) -> OrgInitHook:
     return fn
 
 
-def sync_permission_catalogue(db: Session) -> None:
-    """Upsert the code-defined permission catalogue and grant new permissions to every owner role."""
+def sync_permission_catalogue(db: Session, *, grant_owner: bool = True) -> None:
+    """Upsert the code-defined permission catalogue and grant new permissions to every owner role.
+    Edge servers only upsert the catalogue: role grants are central data and arrive from the cloud."""
     for code, desc in PERMISSIONS.items():
         db.execute(
             pg_insert(Permission)
             .values(code=code, description=desc)
             .on_conflict_do_update(index_elements=["code"], set_={"description": desc})
         )
+    if not grant_owner:
+        return
     set_bypass(db, True)
     try:
         for role in db.scalars(select(Role).where(Role.code == "owner", Role.is_system.is_(True))):

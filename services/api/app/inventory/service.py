@@ -41,6 +41,7 @@ from app.organisations.models import Store
 from app.organisations.service import get_store, next_document_number
 from app.products.models import Category, Product
 from app.products.units import to_stock_qty
+from app.sync.guard import assert_store_writable
 
 COSTED_INBOUND = {"opening", "purchase_receipt", "transfer_in", "sale_return", "adjustment", "count_correction"}
 
@@ -80,6 +81,7 @@ def post_movement(
 ) -> StockMovement:
     if not product.track_inventory:
         raise ValidationFailed(f"{product.name} is not inventory-tracked")
+    assert_store_writable(db, store_id)
     qty = q4(qty)
     if qty == 0:
         raise ValidationFailed("Movement quantity cannot be zero")

@@ -76,14 +76,19 @@ class StoreMixin:
 class Database:
     """Holds one engine + session factory. Apps get their own instance (lets tests run edge+cloud side by side)."""
 
-    def __init__(self, url: str, *, pool_size: int = 10, echo: bool = False) -> None:
+    def __init__(self, url: str, *, pool_size: int = 10, echo: bool = False, sync_role: str = "") -> None:
         self.engine: Engine = create_engine(
             url, pool_pre_ping=True, pool_size=pool_size, max_overflow=pool_size, echo=echo, future=True
         )
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False, autoflush=True)
+        # "edge" -> row changes are captured into sync_outbox; "cloud" -> config changes into change_log
+        # (see app/sync). "" disables capture (e.g. maintenance scripts).
+        self.sync_role = sync_role
 
     def session(self) -> Session:
-        return self.session_factory()
+        s = self.session_factory()
+        s.info["sync_role"] = self.sync_role
+        return s
 
     @contextmanager
     def tenant_session(self, org_id: uuid.UUID | None, *, user_id: uuid.UUID | None = None) -> Iterator[Session]:
@@ -124,9 +129,18 @@ def _apply_context(session: Session, connection: Any) -> None:
     connection.execute(
         text(
             "SELECT set_config('app.current_org_id', :org, true), "
-            "set_config('app.current_user_id', :usr, true), set_config('app.rls_bypass', :byp, true)"
+            "set_config('app.current_user_id', :usr, true), set_config('app.rls_bypass', :byp, true), "
+            "set_config('app.sync_role', :role, true), set_config('app.sync_applying', :applying, true), "
+            "set_config('app.sync_origin_node', :origin, true), set_config('TimeZone', 'UTC', true)"
         ),
-        {"org": str(org) if org else "", "usr": str(user) if user else "", "byp": bypass},
+        {
+            "org": str(org) if org else "",
+            "usr": str(user) if user else "",
+            "byp": bypass,
+            "role": session.info.get("sync_role", ""),
+            "applying": "on" if session.info.get("sync_applying") else "",
+            "origin": str(session.info.get("sync_origin_node") or ""),
+        },
     )
 
 
@@ -140,6 +154,16 @@ def set_tenant(session: Session, org_id: uuid.UUID | None, *, user_id: uuid.UUID
     session.info["org_id"] = org_id
     if user_id is not None:
         session.info["user_id"] = user_id
+    if session.in_transaction():
+        _apply_context(session, session.connection())
+
+
+def set_sync_context(session: Session, *, applying: bool | None = None, origin_node: Any = None) -> None:
+    """Mark the session as applying replicated changes (edge: don't re-capture them) / record the origin node."""
+    if applying is not None:
+        session.info["sync_applying"] = applying
+    if origin_node is not None:
+        session.info["sync_origin_node"] = origin_node
     if session.in_transaction():
         _apply_context(session, session.connection())
 

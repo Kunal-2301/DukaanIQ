@@ -34,6 +34,7 @@ from app.products.models import Product
 from app.products.units import factor, to_stock_qty
 from app.suppliers import service as suppliers
 from app.suppliers.models import SupplierProduct
+from app.sync.guard import assert_store_writable
 
 OVER_RECEIPT_TOLERANCE = Decimal("0.10")  # 10% over the ordered quantity
 PRICE_VARIANCE_WARN_PCT = Decimal("5")
@@ -56,6 +57,7 @@ def get_po(db: Session, org_id: uuid.UUID, po_id: uuid.UUID, *, lock: bool = Fal
 
 
 def create_po(db: Session, ctx: AuthContext, store: Store, data: s.POIn) -> PurchaseOrder:
+    assert_store_writable(db, store.id)
     org_id = store.org_id
     supplier = suppliers.get_supplier(db, org_id, data.supplier_id)
     po = PurchaseOrder(

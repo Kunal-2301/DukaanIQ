@@ -25,6 +25,8 @@ def _grant_app_role(connection) -> None:  # type: ignore[no-untyped-def]
     connection.execute(text(f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {APP_ROLE}"))
     connection.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {APP_ROLE}"))
     connection.execute(text(f"REVOKE ALL ON alembic_version FROM {APP_ROLE}"))
+    # read-only: sync compares edge/cloud schema revisions before exchanging rows
+    connection.execute(text(f"GRANT SELECT ON alembic_version TO {APP_ROLE}"))
 
 
 def run_migrations_offline() -> None:

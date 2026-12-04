@@ -7,7 +7,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = structlog.get_logger(__name__)
@@ -77,6 +77,18 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def _http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content=_body("http_error", str(exc.detail)))
+
+    @app.exception_handler(DBAPIError)
+    async def _dbapi(_: Request, exc: DBAPIError) -> JSONResponse:
+        if isinstance(exc, IntegrityError):
+            return await _integrity(_, exc)
+        if "managed centrally" in str(exc.orig):
+            # edge server: organisation/roles/memberships/tax settings are changed only in the cloud (app/sync)
+            return JSONResponse(
+                status_code=403, content=_body("managed_centrally", "This setting is managed in the cloud dashboard")
+            )
+        log.error("database_error", error_class=type(exc.orig).__name__)
+        return JSONResponse(status_code=500, content=_body("internal_error", "Something went wrong"))
 
     @app.exception_handler(IntegrityError)
     async def _integrity(_: Request, exc: IntegrityError) -> JSONResponse:

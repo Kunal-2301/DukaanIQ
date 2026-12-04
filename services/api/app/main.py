@@ -34,7 +34,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
 
         try:
             with app.state.db.session() as s:
-                sync_permission_catalogue(s)
+                sync_permission_catalogue(s, grant_owner=settings.deployment_mode != "edge")
                 s.commit()
         except Exception as e:
             log.error("permission_catalogue_sync_failed", error=str(e))
@@ -50,7 +50,9 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         docs_url="/docs",
     )
     app.state.settings = settings
-    app.state.db = database or Database(settings.database_url, pool_size=settings.db_pool_size)
+    app.state.db = database or Database(
+        settings.database_url, pool_size=settings.db_pool_size, sync_role=settings.deployment_mode
+    )
 
     app.add_middleware(
         CORSMiddleware,

@@ -46,6 +46,7 @@ from app.sales.models import (
     SaleReturn,
     SaleReturnItem,
 )
+from app.sync.guard import assert_store_writable
 from app.tax import service as tax
 
 MAX_BACKDATE = dt.timedelta(days=30)
@@ -83,6 +84,7 @@ def create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) -> 
     prior = _existing(db, org_id, data.client_txn_id)
     if prior:
         return prior, True, []
+    assert_store_writable(db, store.id)
     try:
         return _create_sale(db, ctx, store, data)
     except IntegrityError as e:
@@ -371,6 +373,7 @@ def get_sale(db: Session, org_id: uuid.UUID, sale_id: uuid.UUID) -> Sale:
 
 def void_sale(db: Session, ctx: AuthContext, store: Store, sale_id: uuid.UUID, reason: str) -> Sale:
     """Cancellation: keeps the original record, marks it voided and reverses stock at the original cost."""
+    assert_store_writable(db, store.id)
     sale = db.scalar(select(Sale).where(Sale.id == sale_id, Sale.store_id == store.id).with_for_update())
     if not sale:
         raise NotFound("Bill not found")
@@ -427,6 +430,7 @@ def void_sale(db: Session, ctx: AuthContext, store: Store, sale_id: uuid.UUID, r
 
 
 def process_return(db: Session, ctx: AuthContext, store: Store, sale_id: uuid.UUID, data: s.ReturnIn) -> SaleReturn:
+    assert_store_writable(db, store.id)
     prior = db.scalar(
         select(SaleReturn).where(SaleReturn.org_id == store.org_id, SaleReturn.client_txn_id == data.client_txn_id)
     )

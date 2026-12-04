@@ -26,6 +26,9 @@ retail). Modular monolith. Honest engineering: no fake AI, no fake integrations,
     `tools.py` (typed tool registry + `run_tool`), `service.py` (chat loop), `usage.py` (ledger/budget), `router.py`.
     `app/documents/` — `extraction.py` (csv/xlsx/pdf/AI), `service.py` (upload/normalise/validate/correct/approve).
     `app/core/storage.py` — local/S3 object storage.
+- `app/sync/` — edge<->cloud sync (design: `docs/SYNC_DESIGN.md`): `policy.py` (authority per table: central/cfg/tx/
+    state), `apply.py` (generic row apply), `service.py` (nodes, push/pull/snapshot), `agent.py` (edge loop),
+    `guard.py` (cloud refuses branch transactions for edge-run stores). Capture = Postgres trigger `sync_capture()`.
 - `apps/web/` — Next.js (App Router, TS, Tailwind v4, shadcn-style components, TanStack Query). One app, separate
   interfaces via route groups: `(owner)` dashboard/back-office, `pos/` full-screen POS, `admin/` platform admin.
 - `infrastructure/` — docker (edge + cloud compose), monitoring, scripts (backup/restore).
@@ -74,6 +77,13 @@ cd apps/web && npm run dev                               # web on :3000
 - rapidfuzz 3 does not lowercase by default: pass `processor=utils.default_process`.
 - Tests replace the LLM with `set_provider_override(...)`; no Anthropic credentials on this machine.
 - Strict tool schemas: no min/max/length/pattern/default keys (see `tools._strict`).
+- **New tenant table?** Add it to `app/sync/policy.py` (`POLICIES` or `CLOUD_ONLY`); if replicated, also create its
+  trigger in the migration (`CREATE TRIGGER <t>_sync AFTER INSERT OR UPDATE OR DELETE ... EXECUTE FUNCTION
+  sync_capture('<mode>', <key cols>)`, see the phase7 migration). `test_sync.py::test_00` enforces this.
+- Sync role comes from `Database(..., sync_role=settings.deployment_mode)` (app + worker; tests run as `cloud`).
+  Scripts using a bare `Database(url)` capture nothing. Cloud writes of sales/returns/stock/POs for a store with an
+  active edge node raise `store_managed_by_edge` (`sync/guard.py`).
+- `dukaaniq_app` may only SELECT `alembic_version` (sync schema-rev check); grants are re-applied in `migrations/env.py`.
 
 ## Workflow rules
 - Update `docs/IMPLEMENTATION_STATUS.md` + commit after each phase (git configured locally; never push).
