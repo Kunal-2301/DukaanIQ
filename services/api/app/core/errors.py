@@ -98,9 +98,10 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _integrity(_: Request, exc: IntegrityError) -> JSONResponse:
         # Constraint violations that escaped service-level checks. Logged (without params) and surfaced as 409.
         diag = getattr(exc.orig, "diag", None)
-        if "cross-business reference" in (getattr(diag, "message_primary", None) or ""):
+        primary = getattr(diag, "message_primary", None) or ""
+        if "cross-business reference" in primary:
             # enforce_same_org(): an id in the request belongs to another business. Same answer as an unknown id.
-            log.warning("cross_business_reference_refused", detail=diag.message_primary)
+            log.warning("cross_business_reference_refused", detail=primary)
             return JSONResponse(
                 status_code=422, content=_body("invalid_reference", "A referenced record was not found in this business")
             )

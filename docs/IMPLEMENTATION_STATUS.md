@@ -79,7 +79,7 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   elasticity) + API end-to-end
 - 🟡 Promotion performance is observational only (no uplift modelling / controlled experiments yet)
 - 🟡 Weather/temperature features not implemented (no verified provider configured)
-## Phase 6 — GenAI ✅ (backend; no provider exercised against a live API — see notes)
+## Phase 6 — GenAI ✅ (backend; live-checked with OpenAI only — see notes)
 - ✅ Provider abstraction (`app/copilot/providers`) **through LangChain** (`langchain_provider.py`, `init_chat_model`):
   switching Claude / OpenAI / Gemini (or any LangChain provider) is configuration only (`LLM_PROVIDER`, `LLM_MODEL`).
   API keys of any platform go in `.env` under the platform's usual name (`OPENAI_API_KEY`, `GROQ_API_KEY`, ...):
@@ -119,11 +119,13 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   for Claude, OpenAI and Gemini against canned HTTP responses in each provider's wire format (tool round trip incl.
   Claude thinking blocks / Gemini thought signatures, PDF blocks, refusal, truncation, malformed output, 401/429/5xx/
   network mapping, provider selection and misconfiguration); strict-schema conformance; document flows
-- 🟡 **No provider has been run against a live API** (no credentials on the dev machine). Wire formats are checked
-  only against canned responses. To try one, set `LLM_PROVIDER` / `LLM_MODEL` / the provider's API key (see
-  `.env.example`) and set `LLM_COST_*` to that model's prices. Through LangChain, Claude needs an API key
-  (`ANTHROPIC_API_KEY` or `LLM_API_KEY`): `ant auth login` profiles are not picked up by langchain-anthropic.
-  Local dev `.env` is set to `LLM_PROVIDER=openai`; `LLM_MODEL` and `OPENAI_API_KEY` are left for the owner to fill
+- ✅ **Live check with OpenAI** (2026-12-04, `gpt-6-luna` through LangChain, dev database): tool-calling answers
+  about sales, stock and pricing in English, Hinglish and Hindi with sources and no changes made; invoice extraction
+  via structured output on a test invoice; usage and cost recorded (incl. cache read/write tokens)
+- 🟡 Claude and Gemini are checked only against canned wire-format responses (no live run). Through LangChain, Claude
+  needs an API key (`ANTHROPIC_API_KEY` or `LLM_API_KEY`): `ant auth login` profiles are not picked up by
+  langchain-anthropic. ⚠ The dev `.env` still has the default `LLM_COST_*` (Claude Opus 5.5 prices) while using
+  OpenAI, so cost estimates there are wrong until the owner sets the model's prices
 - 🟡 Only anthropic, openai and google_genai integrations are installed; other providers need their
   `langchain-<provider>` package and are untested. OpenAI/Gemini get non-strict function calling (our optional tool
   fields don't meet OpenAI strict mode)
@@ -180,7 +182,7 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - ✅ Support requests: business ↔ platform conversation (append-only messages), statuses, tenant-isolated
 - 🟡 No payment gateway (admin records payments); reminders are in-app only (no SMS/WhatsApp/email); FSSAI numbers are
   format-checked, not looked up on FoSCoS (no official API integrated); admin UI is part of the frontend (pending)
-## Phase 9 — Hardening 🟡 (in progress)
+## Phase 9 — Hardening ✅ (CI/deploy workflows not yet run on GitHub)
 - ✅ API image (`services/api/Dockerfile`): multi-stage, non-root (uid 10001), `runtime` and `ml` targets, health
   check; mypy clean (138 files) incl. `possibly-undefined`; fixed: sentry-sdk 3 startup crash with SENTRY_DSN,
   None divide in extraction, product cost regression (see below)
@@ -225,7 +227,23 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   env files, shellcheck. Validated with actionlint and every step's commands run locally; **never run on GitHub**
   (nothing is pushed). `deploy.yml`: manual, approval-gated (GitHub environment), GHCR images, SSH: backup ->
   migrate -> restart -> health check. Not exercised against a server. Frontend jobs come with the frontend
-- ⬜ Demo seed, documentation set
+- ✅ Demo environment (`python -m app.scripts.seed_demo --reset`, PROMPT §31): four `[DEMO]` businesses (momo & burger
+  QSR, kirana, family restaurant, clothing & general retail) built through the real API in-process: catalogue,
+  recipes, size variants, suppliers with delivery days and late deliveries, GRNs, expenses (monthly/weekly, delivery
+  commission and card fees from last month's sales), customers and khata, events, promotions, price changes,
+  weekday/hour/season/festival/weather demand, simulated stock with stockouts (lost sales), offline-origin history,
+  then data quality, a forecast and recommendations each. Demo logins printed; reset deletes only flagged `[DEMO]`
+  businesses and `demo.*@example.com` accounts (a look-alike real business is untouched; ledger triggers are back on
+  after the reset; tested in `tests/test_demo_seed.py`). Limitations: credit repayments, returns and price-history
+  rows are dated the day of the seed
+- ✅ Documentation set (`README.md`, `docs/`): PRD, ARCHITECTURE, DATABASE, API, CONFIGURATION (every setting), DEPLOYMENT
+  (dev, cloud, local server, upgrades/rollback, backups, monitoring runbook, sync troubleshooting), ML_STRATEGY,
+  AI_INTEGRATION, SECURITY, COMPLIANCE. `API_REFERENCE.md` (249 operations with the permission each declares) and
+  `DATABASE_SCHEMA.md` (106 tables: tenancy, RLS, append-only, same-business checks, sync mode, references) are
+  generated from the code and the migrated database (`python -m app.scripts.gen_docs`); `tests/test_docs.py` fails
+  if they are stale, if a setting is undocumented or if a relative link is broken. User guide: with the frontend
+- Fixed by the documentation pass: `SYNC_INTERVAL_SECONDS` was ignored (the agent always waited 5 s); removed
+  settings that did nothing (`WEATHER_PROVIDER`, `DEFAULT_CURRENCY`, `DEFAULT_TIMEZONE`, `APP_NAME`, `EXTRA`)
 ## Frontend ⬜
 
 ## Known limitations / decisions

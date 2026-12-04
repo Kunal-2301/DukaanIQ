@@ -145,6 +145,7 @@ def require_perm(*perms: str) -> Callable[..., AuthContext]:
         ctx.require(*perms)
         return ctx
 
+    _dep.permissions = perms  # type: ignore[attr-defined]  # read by the API reference generator
     return _dep
 
 
@@ -162,6 +163,7 @@ def require_platform_role(*roles: str) -> Callable[..., AuthContext]:
             raise Forbidden("Platform administrator access required")
         return ctx
 
+    _dep.platform_roles = roles  # type: ignore[attr-defined]
     return _dep
 
 
@@ -219,4 +221,5 @@ def store_perm(*perms: str) -> Callable[..., StoreContext]:
         sc.auth.require(*perms)
         return sc
 
+    _dep.permissions = perms  # type: ignore[attr-defined]
     return _dep

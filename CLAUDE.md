@@ -48,6 +48,7 @@ uv run uvicorn app.main:app --reload --port 8000         # API (docs at /docs)
 uv run pytest -q                                         # tests (needs postgres; uses db dukaaniq_test)
 uv run ruff check . && uv run ruff format --check .      # lint
 uv run python -m app.scripts.seed_demo --reset           # demo data
+uv run python -m app.scripts.gen_docs                    # regenerate API/schema reference docs
 cd apps/web && npm run dev                               # web on :3000
 ```
 
@@ -106,6 +107,11 @@ cd apps/web && npm run dev                               # web on :3000
 - Deploy configs: `infrastructure/cloud` (Caddy + `app.env`), `infrastructure/edge`, `infrastructure/monitoring`.
   Never leave real `.env`/`app.env` files there after a test run (gitignored, but delete them).
 - `dukaaniq_app` may only SELECT `alembic_version` (sync schema-rev check); grants are re-applied in `migrations/env.py`.
+- **Docs are tested** (`tests/test_docs.py`): after changing routes, permissions or tables run
+  `uv run python -m app.scripts.gen_docs` (rewrites `docs/API_REFERENCE.md`, `docs/DATABASE_SCHEMA.md`; reads the dev DB,
+  so migrate it first). A new setting must be added to `docs/CONFIGURATION.md`. Relative doc links must resolve.
+- Demo data: `uv run python -m app.scripts.seed_demo --reset [--days N --scale X --only kirana]` (in-process API,
+  ~15 min default). Reset touches only `is_demo` orgs named `[DEMO] …` + `demo.*@example.com` users.
 
 ## Workflow rules
 - Update `docs/IMPLEMENTATION_STATUS.md` + commit after each phase (git configured locally; never push).

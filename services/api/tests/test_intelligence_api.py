@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -223,3 +224,32 @@ def test_data_quality_and_isolation(shop, client):
 
 def _stock(api: Api, pid: str) -> str:
     return next(r["qty_on_hand"] for r in api.get("/inventory/stock")["items"] if r["product_id"] == pid)
+
+
+def test_duplicate_bills_need_the_same_items_total_and_payment(client):
+    api = make_business(client, "qsr", gst_status="unregistered")
+    momos = api.post("/products", {"name": "Veg Momos", "selling_price": "99"}, expected=201)
+    burger = api.post("/products", {"name": "Veg Burger", "selling_price": "99"}, expected=201)
+    t0 = dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)
+
+    def bill(n: int, product: dict, method: str, seconds: int) -> str:
+        sale = api.post(
+            "/sales",
+            {
+                "client_txn_id": f"dup-check-{n}-{uuid.uuid4().hex[:8]}",
+                "sold_at": (t0 + dt.timedelta(seconds=seconds)).isoformat(),
+                "lines": [{"product_id": product["id"], "qty": "1"}],
+                "payments": [{"method": method, "amount": "99"}],
+            },
+            expected=201,
+        )
+        return sale["bill_number"]
+
+    first = bill(1, momos, "upi", 0)
+    second = bill(2, momos, "upi", 30)  # entered twice
+    bill(3, burger, "upi", 45)  # another customer, same amount, different item
+    bill(4, momos, "cash", 60)  # another customer, same order, paid differently
+    checks = {c["code"]: c for c in api.post("/intelligence/data-quality/run", {})["checks"]}
+    dup = checks["duplicate_bills"]
+    assert dup["status"] == "warn" and dup["count"] == 1, dup
+    assert {dup["examples"][0]["bill_a"], dup["examples"][0]["bill_b"]} == {first, second}

@@ -369,7 +369,7 @@ def main() -> None:  # pragma: no cover - CLI entry
         secret=s.edge_node_secret,
         base_url=s.cloud_sync_url.rstrip("/"),
     )
-    agent.run_forever()
+    agent.run_forever(interval=s.sync_interval_seconds)
 
 
 if __name__ == "__main__":  # pragma: no cover

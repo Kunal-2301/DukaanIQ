@@ -53,15 +53,21 @@ def _ex(rows: list[dict], n: int = 5) -> list[dict]:
 
 @check
 def duplicate_bills(db: Session, store: Store, p: dict) -> CheckResult:
+    # A double entry repeats the whole bill: same cashier, items and quantities, total and payment methods, within two
+    # minutes. Two customers who happen to spend the same amount (common at a busy counter) are not duplicates.
     rows = _rows(
         db,
         """
+        WITH bills AS (
+          SELECT s.id, s.bill_number, s.grand_total, s.sold_at, coalesce(s.cashier_id::text, '') AS cashier,
+                 (SELECT string_agg(i.product_id::text || ':' || i.qty::text, ',' ORDER BY i.product_id, i.qty)
+                    FROM sale_items i WHERE i.sale_id = s.id) AS lines,
+                 (SELECT string_agg(pm.method, ',' ORDER BY pm.method) FROM payments pm WHERE pm.sale_id = s.id) AS paid
+          FROM sales s WHERE s.store_id = :sid AND s.status <> 'voided' AND s.sold_at >= :since)
         SELECT a.bill_number AS bill_a, b.bill_number AS bill_b, a.grand_total, a.sold_at
-        FROM sales a JOIN sales b ON a.store_id = b.store_id AND a.id < b.id AND a.grand_total = b.grand_total
-          AND a.taxable_value = b.taxable_value AND coalesce(a.cashier_id::text,'') = coalesce(b.cashier_id::text,'')
+        FROM bills a JOIN bills b ON a.id < b.id AND a.grand_total = b.grand_total AND a.cashier = b.cashier
+          AND a.lines = b.lines AND coalesce(a.paid, '') = coalesce(b.paid, '')
           AND abs(extract(epoch FROM a.sold_at - b.sold_at)) <= 120
-        WHERE a.store_id = :sid AND a.status <> 'voided' AND b.status <> 'voided' AND a.sold_at >= :since
-          AND (SELECT count(*) FROM sale_items WHERE sale_id = a.id) = (SELECT count(*) FROM sale_items WHERE sale_id = b.id)
         ORDER BY a.sold_at DESC LIMIT 200""",
         sid=store.id,
         since=p["since"],
@@ -72,7 +78,7 @@ def duplicate_bills(db: Session, store: Store, p: dict) -> CheckResult:
         "warn" if rows else "pass",
         len(rows),
         ["sales", "forecasting"],
-        f"{len(rows)} pairs of identical bills within 2 minutes by the same cashier."
+        f"{len(rows)} pairs of identical bills (same items, total and payment) within 2 minutes by the same cashier."
         if rows
         else "No suspicious duplicate bills.",
         _ex(rows),

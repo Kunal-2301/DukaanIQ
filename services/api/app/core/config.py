@@ -21,7 +21,6 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     deployment_mode: Literal["cloud", "edge"] = "cloud"
-    app_name: str = "DukaanIQ"
     api_prefix: str = "/api/v1"
 
     database_url: str = "postgresql+psycopg://dukaaniq_app:dukaaniq_app_dev@localhost:5433/dukaaniq"
@@ -73,8 +72,6 @@ class Settings(BaseSettings):
     ai_monthly_token_budget: int = 2_000_000  # per organisation
     ai_chat_rate_limit_per_minute: int = 20  # per user
 
-    weather_provider: Literal["none", "openmeteo"] = "none"
-
     cloud_sync_url: str = ""
     edge_node_id: str = ""
     edge_node_secret: str = ""
@@ -100,10 +97,6 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: str = ""
     mlflow_tracking_uri: str = ""
     model_artifact_path: str = "./model_artifacts"
-
-    default_timezone: str = "Asia/Kolkata"
-    default_currency: str = "INR"
-    extra: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("llm_provider")
     @classmethod
