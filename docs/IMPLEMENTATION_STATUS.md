@@ -213,6 +213,10 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   gave 500s; NUL characters in input gave 500s (now 422); no request body limit on local servers (now 4 MiB JSON,
   upload + 1 MiB, 64 MiB sync push; the agent halves its batch on 413 instead of stalling); short JWT secrets were
   accepted in production
+- ✅ Same-business references enforced by the database (migration `5a1e0c7b9d2f`): every foreign key between tenant
+  tables (134) also requires both rows to belong to the same business; shared platform rows (org_id NULL) stay
+  referenceable. Found by probing past the sweep: promotions/categories/events stored a client-sent
+  store_id/parent_id of another business. Coverage test like RLS's; ~1.4 ms per bill
 - ✅ Performance (`docs/PERFORMANCE.md`, `python -m app.scripts.perf`, `pytest -m perf`): bill save p50 20 ms /
   p95 26 ms; 4 counters on one store p95 86 ms at 56 bills/s; lookups ~7 ms; sync drain ~600 events/s (50 bills/s).
   Laptop + Docker only; large histories, real networks and small edge hardware not measured yet

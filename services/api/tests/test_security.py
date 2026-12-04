@@ -437,3 +437,58 @@ def test_production_refuses_weak_jwt_secrets(monkeypatch, secret):  # type: igno
         monkeypatch.undo()
         config.get_settings.cache_clear()
         config.get_settings()
+
+
+# ------------------------------------------------------------------------------------------------ same-business refs
+def test_every_tenant_foreign_key_has_a_same_business_check(admin_engine):  # type: ignore[no-untyped-def]
+    """Like test_rls_coverage: a new foreign key between tenant tables needs install_same_org_checks() in its
+    migration, or a client-supplied id could point at another business's row (RLS does not cover FK checks)."""
+    from migrations.rls import TENANT_FKS_SQL
+
+    with admin_engine.connect() as c:
+        fks = c.exec_driver_sql(TENANT_FKS_SQL).all()
+        triggers = {
+            (r[0], arg)
+            for r in c.execute(
+                text(
+                    "SELECT c.relname, unnest(string_to_array(encode(t.tgargs, 'escape'), E'\\\\000')) "
+                    "FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE t.tgname LIKE '%\\_same\\_org'"
+                )
+            )
+            for arg in [r[1]]
+        }
+    assert len(fks) > 100
+    missing = [f"{child}.{col}" for child, col, _, _ in fks if (child, col) not in triggers]
+    assert missing == [], f"foreign keys without a same-business check: {missing}"
+
+
+def test_ids_of_another_business_cannot_be_attached(client, tenants, admin_engine):  # type: ignore[no-untyped-def]
+    """Found by probing: promotions/categories/events copied a client-sent store_id/parent_id without a lookup. The
+    database now refuses any such reference, on every table, whichever code path writes it."""
+    a, b = tenants
+    a_category = a.get("/categories")[0]["id"]
+    today = dt.date.today().isoformat()
+    attempts = [
+        ("/promotions", {"name": "x", "kind": "percent_off", "rules": {"percent": 10}, "store_id": a.store_id}),
+        ("/categories", {"name": "x", "parent_id": a_category}),
+        (
+            "/events",
+            {"name": "x", "event_type": "local_event", "start_date": today, "end_date": today, "store_id": a.store_id},
+        ),
+    ]
+    for path, body in attempts:
+        r = client.post(f"/api/v1{path}", json=body, headers=b.headers())
+        assert r.status_code in (404, 422), (path, r.status_code, r.text)
+        assert MARKER not in r.text
+    assert _cross_tenant_references(admin_engine) == []
+    # the same insert straight into the database as the admin role (RLS does not apply to it) is refused too
+    import sqlalchemy as sa
+
+    with admin_engine.connect() as c, pytest.raises(sa.exc.IntegrityError, match="cross-business reference"):
+        c.execute(
+            text(
+                "INSERT INTO product_categories (id, org_id, name, sort_order, is_active, parent_id) "
+                "VALUES (gen_random_uuid(), :b, 'direct', 0, true, :parent)"
+            ),
+            {"b": b.org_id, "parent": a_category},
+        )

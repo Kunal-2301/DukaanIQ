@@ -56,7 +56,9 @@ cd apps/web && npm run dev                               # web on :3000
   policy `tenant_isolation` on all of them, keyed on `app.current_org_id` (set per transaction via
   `set_config(..., true)` in a Session `after_begin` hook). App connects as non-superuser `dukaaniq_app` (RLS applies);
   migrations run as admin. New tenant tables MUST call `enable_tenant_rls()` in their migration
-  (`migrations/rls.py`). Test `test_rls_coverage` fails if a tenant table lacks RLS.
+  (`migrations/rls.py`). Test `test_rls_coverage` fails if a tenant table lacks RLS. A migration that adds a foreign
+  key between tenant tables must end with `install_same_org_checks()` (DB refuses cross-business references;
+  `test_every_tenant_foreign_key_has_a_same_business_check`).
 - Never trust org/store ids from the client: `X-Org-Id`/`X-Store-Id` are validated against membership in `core/deps.py`.
 - **Money/quantities**: `Decimal` only. DB `Numeric(14,2)` money, `Numeric(16,4)` qty, `Numeric(16,6)` unit cost.
   Use `app.core.money` helpers (`q2`, `q4`) — ROUND_HALF_UP.

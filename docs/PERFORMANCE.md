@@ -51,6 +51,10 @@ Two uvicorn processes (as in `infrastructure/cloud`):
 Sync (local server to cloud, after an outage): 300 bills made offline (3,601 outbox events) were pushed and applied
 in 6.0 s: **about 600 events/s, 50 bills/s**. A busy shop's full day offline catches up in under a minute.
 
+After adding the same-business reference triggers (one indexed lookup per foreign key written; see
+`docs/SECURITY.md`), one uvicorn process: bill save p50 21.9 ms / p95 27.1 ms (was 20.5 / 26.4); 4 counters at once
+p50 74.9 ms / p95 101.3 ms, 49 bills/s (was 67.8 / 86.2, 56/s). About 7% per bill, accepted for the guarantee.
+
 ## Reading the numbers
 
 - A bill saves in ~20 ms; the POS's own rendering and the network dominate what staff feel. The alert threshold

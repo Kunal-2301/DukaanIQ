@@ -54,3 +54,69 @@ def make_append_only(table: str) -> None:
         f"CREATE TRIGGER {table}_append_only BEFORE UPDATE OR DELETE ON {table} "
         f"FOR EACH ROW EXECUTE FUNCTION forbid_mutation()"
     )
+
+
+# ---------------------------------------------------------------------------------------- same-business references
+# RLS hides other businesses' rows, but PostgreSQL checks foreign keys without RLS: an id sent by a client
+# (store_id, product_id, parent_id...) could point at another business's row unless every service looks it up first.
+# These triggers make the database refuse such a reference, whatever code path wrote it. The lookup runs with the
+# RLS bypass set for the duration of the function only (any role, nothing is returned to the caller). A referenced
+# row with org_id NULL is a shared platform row (catalogue, rates) and may be referenced by any business.
+SAME_ORG_FUNCTION = """
+CREATE OR REPLACE FUNCTION enforce_same_org() RETURNS trigger
+LANGUAGE plpgsql
+SET app.rls_bypass = 'on'
+AS $$
+DECLARE
+  i int;
+  ref text;
+  parent_org uuid;
+  found_row boolean;
+BEGIN
+  FOR i IN 0 .. (TG_NARGS / 3) - 1 LOOP
+    EXECUTE format('SELECT ($1).%I::text', TG_ARGV[i * 3]) INTO ref USING NEW;
+    CONTINUE WHEN ref IS NULL;
+    EXECUTE format('SELECT org_id, true FROM %I WHERE %I::text = $1', TG_ARGV[i * 3 + 1], TG_ARGV[i * 3 + 2])
+      INTO parent_org, found_row USING ref;
+    IF found_row AND parent_org IS NOT NULL AND parent_org IS DISTINCT FROM NEW.org_id THEN
+      RAISE EXCEPTION 'cross-business reference: %.% points at a row of another business',
+        TG_TABLE_NAME, TG_ARGV[i * 3]
+        USING ERRCODE = 'foreign_key_violation';
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END;
+$$;
+"""
+
+TENANT_FKS_SQL = """
+SELECT ch.relname AS child, a.attname AS col, pa.relname AS parent, pk.attname AS pcol
+FROM pg_constraint con
+JOIN pg_class ch ON ch.oid = con.conrelid
+JOIN pg_class pa ON pa.oid = con.confrelid
+JOIN pg_namespace n ON n.oid = ch.relnamespace AND n.nspname = 'public'
+JOIN pg_attribute a ON a.attrelid = ch.oid AND a.attnum = con.conkey[1]
+JOIN pg_attribute pk ON pk.attrelid = pa.oid AND pk.attnum = con.confkey[1]
+WHERE con.contype = 'f' AND array_length(con.conkey, 1) = 1 AND a.attname <> 'org_id'
+  AND EXISTS (SELECT 1 FROM pg_attribute x WHERE x.attrelid = ch.oid AND x.attname = 'org_id' AND NOT x.attisdropped)
+  AND EXISTS (SELECT 1 FROM pg_attribute y WHERE y.attrelid = pa.oid AND y.attname = 'org_id' AND NOT y.attisdropped)
+ORDER BY 1, 2
+"""
+
+
+def install_same_org_checks() -> None:
+    """(Re)create the same-business trigger on every table with a foreign key to another tenant table. Idempotent:
+    call it at the end of any migration that adds such a foreign key (tests/test_security.py checks coverage)."""
+    bind = op.get_bind()
+    op.execute(SAME_ORG_FUNCTION)
+    by_table: dict[str, list[tuple[str, str, str]]] = {}
+    for child, col, parent, pcol in bind.exec_driver_sql(TENANT_FKS_SQL).all():
+        by_table.setdefault(child, []).append((col, parent, pcol))
+    for child, fks in by_table.items():
+        cols = ", ".join(f'"{c}"' for c, _, _ in fks)
+        args = ", ".join(f"'{x}'" for fk in fks for x in fk)
+        op.execute(f'DROP TRIGGER IF EXISTS "{child}_same_org" ON "{child}"')
+        op.execute(
+            f'CREATE TRIGGER "{child}_same_org" AFTER INSERT OR UPDATE OF {cols} ON "{child}" '
+            f"FOR EACH ROW EXECUTE FUNCTION enforce_same_org({args})"
+        )
