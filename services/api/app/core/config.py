@@ -1,5 +1,8 @@
 """Environment-driven configuration. Every deployment (dev, edge server, cloud) is configured via env vars."""
 
+import os
+import re
+from collections.abc import Iterable, MutableMapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -46,15 +49,14 @@ class Settings(BaseSettings):
     # bedrock_converse | ollama | groq | mistralai | ... (anthropic, openai and google_genai are installed with [ai]).
     llm_provider: str = "none"
     llm_model: str = ""  # provider's model id; defaults to claude-opus-5-5 for anthropic, required for the others
-    llm_api_key: str = ""  # optional; otherwise the provider key below / the provider SDK's own env variable
+    # Optional override. Normally each platform's key sits in .env under its usual name (OPENAI_API_KEY,
+    # ANTHROPIC_API_KEY, GOOGLE_API_KEY, GROQ_API_KEY, ...): see export_credentials() below.
+    llm_api_key: str = ""
     llm_base_url: str = ""  # optional: OpenAI-compatible gateway, Ollama host, proxy...
     llm_max_tokens: int = 16000
     llm_timeout_seconds: float = 120.0
     llm_max_retries: int = 2
     llm_options: dict[str, Any] = Field(default_factory=dict)  # extra chat-model kwargs (JSON), e.g. {"temperature":0}
-    anthropic_api_key: str = ""
-    openai_api_key: str = ""
-    google_api_key: str = ""
     anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"  # Claude only
     anthropic_fallbacks: bool = True  # Claude only: server-side refusal fallback (beta server-side-fallback-2026-07-01)
     # Cost tracking only (USD per million tokens). Defaults are Claude Opus 5.5 list prices: set them for your model.
@@ -109,9 +111,55 @@ class Settings(BaseSettings):
         return self.environment == "production"
 
 
+# Platform credentials in .env are exported to the process environment, so every LangChain integration finds its
+# key under its usual name (OPENAI_API_KEY, ANTHROPIC_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY, AWS_*, ...) exactly as
+# if it had been set in the shell. Only credential-shaped names move; nothing else in .env is exported.
+_CREDENTIAL_NAME = re.compile(r"^[A-Z][A-Z0-9_]*_(API_KEY|APIKEY|API_TOKEN|AUTH_TOKEN|ACCESS_TOKEN)$")
+_CREDENTIAL_EXTRA = frozenset(
+    {
+        "HF_TOKEN",
+        "AZURE_OPENAI_ENDPOINT",
+        "OPENAI_API_VERSION",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "GOOGLE_CLOUD_PROJECT",
+        "GOOGLE_CLOUD_LOCATION",
+        "WATSONX_URL",
+        "WATSONX_PROJECT_ID",
+    }
+)
+
+
+def export_credentials(
+    env_files: Iterable[str | Path] = _ENV_FILES, environ: MutableMapping[str, str] | None = None
+) -> list[str]:
+    """Copy non-empty platform credentials from the .env file(s) into the environment. A variable already set in
+    the real environment wins. Returns the exported names (never the values)."""
+    from dotenv import dotenv_values
+
+    target = os.environ if environ is None else environ
+    found: dict[str, str] = {}
+    for f in env_files:  # later files win, as in Settings
+        if Path(f).is_file():
+            found.update({k: v for k, v in dotenv_values(f).items() if v})
+    exported = []
+    for name, value in found.items():
+        if (name in _CREDENTIAL_EXTRA or _CREDENTIAL_NAME.match(name)) and not target.get(name):
+            target[name] = value
+            exported.append(name)
+    return sorted(exported)
+
+
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()
     if s.is_production and s.jwt_secret.startswith("change-me"):
         raise RuntimeError("JWT_SECRET must be set to a strong secret in production")
+    if s.environment != "test":  # the test suite never sees real keys
+        export_credentials()
     return s

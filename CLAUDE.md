@@ -72,7 +72,9 @@ cd apps/web && npm run dev                               # web on :3000
 - LLM never sees the DB; it calls typed tools that run tenant-scoped backend services.
 - UI text via i18n dictionaries (`apps/web/src/i18n/{en,hi}.json`), never hardcoded in components.
 - LLM access goes **only** through LangChain (`LLM_PROVIDER` = LangChain provider id, `LLM_MODEL`); never import a
-  provider SDK in business code. Provider-specific tuning lives in `langchain_provider.build_chat_model`.
+  provider SDK in business code. Provider-specific tuning lives in `langchain_provider.build_chat_model`. Platform
+  keys live in `.env` under their usual names (`OPENAI_API_KEY`, ...); `get_settings()` exports credential-shaped
+  vars via `export_credentials()` (skipped when `ENVIRONMENT=test`); `KEY_ENV` maps provider -> key variable.
 - Regulatory figures (GST rates/thresholds, FSSAI) are config rows with source URL + verification date, never constants.
 
 ## Gotchas learned

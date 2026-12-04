@@ -382,14 +382,12 @@ def reply(provider, kind, text_="", tool=None):  # type: ignore[no-untyped-def]
 def lc_settings(provider, **kw):  # type: ignore[no-untyped-def]
     from app.core.config import Settings
 
-    keys = {"anthropic": "anthropic_api_key", "openai": "openai_api_key", "google_genai": "google_api_key"}
     model = {"anthropic": "", "openai": "gpt-test", "google_genai": "gemini-test"}[provider]
-    return Settings(
-        _env_file=None, llm_provider=provider, llm_model=model, llm_max_retries=0, **{keys[provider]: "test-key"}, **kw
-    )
+    base = {"llm_provider": provider, "llm_model": model, "llm_max_retries": 0, "llm_api_key": "test-key"}
+    return Settings(_env_file=None, **{**base, **kw})
 
 
-def test_provider_is_chosen_by_configuration(shop):  # type: ignore[no-untyped-def]
+def test_provider_is_chosen_by_configuration(shop, monkeypatch):  # type: ignore[no-untyped-def]
     from app.copilot.providers import UnavailableProvider, get_provider
     from app.copilot.providers.langchain_provider import LangChainProvider
     from app.copilot.providers.rule_based import RuleBasedProvider
@@ -401,23 +399,60 @@ def test_provider_is_chosen_by_configuration(shop):  # type: ignore[no-untyped-d
         prov = get_provider(lc_settings(name))
         assert isinstance(prov, LangChainProvider) and type(prov.chat).__name__ == cls and prov.name == name
     assert get_provider(lc_settings("anthropic")).model == "claude-opus-5-5"  # default model for Claude only
-    assert (
-        get_provider(Settings(_env_file=None, llm_provider=" OpenAI ", llm_model="gpt-test", openai_api_key="k")).name
-        == "openai"
-    )
+    assert get_provider(lc_settings("openai", llm_provider=" OpenAI ")).name == "openai"
     assert get_provider(lc_settings("openai")) is get_provider(lc_settings("openai"))  # chat model reused
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("MISTRAL_API_KEY", "test-mistral-key")
+    no_key = {"llm_provider": "openai", "llm_model": "gpt-test"}
     for bad, why in (
-        (Settings(_env_file=None, llm_provider="openai", openai_api_key="k"), "LLM_MODEL"),
+        (Settings(_env_file=None, **no_key), "set OPENAI_API_KEY (or LLM_API_KEY) in .env"),
+        (Settings(_env_file=None, llm_provider="openai", llm_api_key="k"), "LLM_MODEL"),
         (Settings(_env_file=None, llm_provider="no_such_provider", llm_model="m"), "invalid"),
         (Settings(_env_file=None, llm_provider="mistralai", llm_model="m"), "langchain-mistralai"),  # not installed
     ):
         prov = get_provider(bad)
         assert isinstance(prov, UnavailableProvider) and prov.error.kind == "config" and why in str(prov.error)
+    # The key appearing later is picked up (the provider cache is keyed on a fingerprint of the key).
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-later")
+    assert isinstance(get_provider(Settings(_env_file=None, **no_key)), LangChainProvider)
     # A misconfigured provider produces a safe assistant message, not a server error.
-    set_provider_override(get_provider(Settings(_env_file=None, llm_provider="openai", openai_api_key="k")))
+    set_provider_override(get_provider(Settings(_env_file=None, llm_provider="openai", llm_api_key="k")))
     r = shop["api"].post("/copilot/chat", {"message": "sales?"})
     assert r["message"]["error"] == "config" and "LLM_MODEL" in r["message"]["content"]
     assert shop["api"].get("/copilot/status")["error"] == "Set LLM_MODEL to a model id for provider 'openai'."
+
+
+def test_api_keys_of_any_platform_from_env_file(tmp_path, monkeypatch):  # type: ignore[no-untyped-def]
+    from app.copilot.providers.langchain_provider import LangChainProvider
+    from app.core.config import Settings, export_credentials
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "OPENAI_API_KEY=sk-from-file\n"
+        "GROQ_API_KEY=gsk-from-file\n"
+        "SOME_NEW_PLATFORM_API_KEY=np-from-file\n"
+        "AWS_REGION=ap-south-1\n"
+        "ANTHROPIC_API_KEY=\n"  # empty: ignored
+        "JWT_SECRET=not-a-platform-credential\n"
+        "DATABASE_URL=postgresql://x\n"
+    )
+    environ = {"GROQ_API_KEY": "gsk-from-shell"}
+    exported = export_credentials([env_file], environ)
+    assert exported == ["AWS_REGION", "OPENAI_API_KEY", "SOME_NEW_PLATFORM_API_KEY"]
+    assert environ["GROQ_API_KEY"] == "gsk-from-shell"  # the real environment wins
+    assert "JWT_SECRET" not in environ and "DATABASE_URL" not in environ and "ANTHROPIC_API_KEY" not in environ
+
+    # The selected platform's own variable reaches the provider through LangChain, with no LLM_API_KEY set.
+    monkeypatch.setenv("OPENAI_API_KEY", environ["OPENAI_API_KEY"])
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-from-file")  # accepted alias for google_genai
+    wire = Wire(monkeypatch, [reply("openai", "text", "hi"), reply("google_genai", "text", "hi")])
+    for provider, model in (("openai", "gpt-test"), ("google_genai", "gemini-test")):
+        s = Settings(_env_file=None, llm_provider=provider, llm_model=model, llm_max_retries=0)
+        prov = LangChainProvider(s)
+        assert prov.respond("S", prov.start([], "hello"), []).text == "hi"
+    assert wire.requests[0]["headers"]["authorization"] == "Bearer sk-from-file"
+    assert wire.requests[1]["headers"]["x-goog-api-key"] == "gemini-from-file"
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)

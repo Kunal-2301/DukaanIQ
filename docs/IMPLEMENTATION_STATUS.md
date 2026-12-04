@@ -81,8 +81,11 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - 🟡 Weather/temperature features not implemented (no verified provider configured)
 ## Phase 6 — GenAI ✅ (backend; no provider exercised against a live API — see notes)
 - ✅ Provider abstraction (`app/copilot/providers`) **through LangChain** (`langchain_provider.py`, `init_chat_model`):
-  switching Claude / OpenAI / Gemini (or any LangChain provider) is configuration only (`LLM_PROVIDER`, `LLM_MODEL`,
-  key). Converts the tool loop to LangChain messages, normalises stop reasons (`normalized_finish_reason`), token usage
+  switching Claude / OpenAI / Gemini (or any LangChain provider) is configuration only (`LLM_PROVIDER`, `LLM_MODEL`).
+  API keys of any platform go in `.env` under the platform's usual name (`OPENAI_API_KEY`, `GROQ_API_KEY`, ...):
+  `config.export_credentials()` moves credential-shaped variables (never anything else, never over the real
+  environment, never in tests) into the process environment, where each integration reads its own; a missing key
+  for the selected platform is a clear configuration message; `LLM_API_KEY` overrides. Converts the tool loop to LangChain messages, normalises stop reasons (`normalized_finish_reason`), token usage
   (uncached / cache-read / cache-write) and errors (by HTTP status / class, for any integration); structured JSON
   extraction via `with_structured_output(method="json_schema")`; documents sent as LangChain standard file/image
   blocks. Claude keeps strict tool schemas, prompt caching, `effort` and the server-side refusal fallback. A
@@ -119,7 +122,8 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - 🟡 **No provider has been run against a live API** (no credentials on the dev machine). Wire formats are checked
   only against canned responses. To try one, set `LLM_PROVIDER` / `LLM_MODEL` / the provider's API key (see
   `.env.example`) and set `LLM_COST_*` to that model's prices. Through LangChain, Claude needs an API key
-  (`ANTHROPIC_API_KEY` or `LLM_API_KEY`): `ant auth login` profiles are not picked up by langchain-anthropic
+  (`ANTHROPIC_API_KEY` or `LLM_API_KEY`): `ant auth login` profiles are not picked up by langchain-anthropic.
+  Local dev `.env` is set to `LLM_PROVIDER=openai`; `LLM_MODEL` and `OPENAI_API_KEY` are left for the owner to fill
 - 🟡 Only anthropic, openai and google_genai integrations are installed; other providers need their
   `langchain-<provider>` package and are untested. OpenAI/Gemini get non-strict function calling (our optional tool
   fields don't meet OpenAI strict mode)

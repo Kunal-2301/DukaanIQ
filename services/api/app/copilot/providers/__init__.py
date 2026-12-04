@@ -26,9 +26,6 @@ _KEY_FIELDS = {
     "llm_timeout_seconds",
     "llm_max_retries",
     "llm_options",
-    "anthropic_api_key",
-    "openai_api_key",
-    "google_api_key",
     "anthropic_effort",
     "anthropic_fallbacks",
 }
@@ -74,7 +71,9 @@ def get_provider(settings: Settings | None = None) -> LLMProvider:
     if _override is not None:
         return _override
     settings = settings or get_settings()
-    key = settings.model_dump_json(include=_KEY_FIELDS)
+    from app.copilot.providers.langchain_provider import credential_fingerprint
+
+    key = settings.model_dump_json(include=_KEY_FIELDS) + credential_fingerprint(settings.llm_provider)
     if key not in _cache:
         _cache[key] = _build(settings)
     return _cache[key]

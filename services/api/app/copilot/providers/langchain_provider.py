@@ -18,7 +18,9 @@ Provider-specific behaviour kept on purpose:
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from typing import Any
 
 import structlog
@@ -30,10 +32,28 @@ log = structlog.get_logger()
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 DEFAULT_MODELS = {"anthropic": "claude-opus-5-5"}
-# Settings field holding each provider's own key (so ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_API_KEY work from .env).
-KEY_SETTINGS = {"anthropic": "anthropic_api_key", "openai": "openai_api_key", "google_genai": "google_api_key"}
-# Providers whose LangChain classes accept the common constructor kwargs below (verified against the installed
-# integrations). Other providers receive only LLM_API_KEY / LLM_BASE_URL (if set) and LLM_OPTIONS.
+# The environment variable(s) each platform's LangChain integration takes its key from (the first name is the one
+# the integration reads itself; later names are accepted aliases). Keys normally live in .env under these names
+# (see core.config.export_credentials); LLM_API_KEY overrides. Platforms that authenticate differently (ollama: none;
+# bedrock*: AWS credentials; google_vertexai: Google application credentials) are not checked here.
+KEY_ENV: dict[str, tuple[str, ...]] = {
+    "openai": ("OPENAI_API_KEY",),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "google_genai": ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+    "azure_openai": ("AZURE_OPENAI_API_KEY",),
+    "groq": ("GROQ_API_KEY",),
+    "mistralai": ("MISTRAL_API_KEY",),
+    "deepseek": ("DEEPSEEK_API_KEY",),
+    "xai": ("XAI_API_KEY",),
+    "fireworks": ("FIREWORKS_API_KEY",),
+    "together": ("TOGETHER_API_KEY",),
+    "cohere": ("COHERE_API_KEY",),
+    "perplexity": ("PPLX_API_KEY", "PERPLEXITY_API_KEY"),
+    "openrouter": ("OPENROUTER_API_KEY",),
+    "nvidia": ("NVIDIA_API_KEY",),
+    "upstage": ("UPSTAGE_API_KEY",),
+    "huggingface": ("HUGGINGFACEHUB_API_TOKEN", "HF_TOKEN"),
+}
 COMMON_KWARGS = {"anthropic", "openai", "google_genai"}
 INTEGRATION_PACKAGES = {
     "google_genai": "langchain-google-genai",
@@ -79,9 +99,15 @@ def build_chat_model(settings: Settings) -> tuple[Any, str]:
         kw.update(
             max_tokens=settings.llm_max_tokens, timeout=settings.llm_timeout_seconds, max_retries=settings.llm_max_retries
         )
-    key = settings.llm_api_key or str(getattr(settings, KEY_SETTINGS.get(provider, ""), "") or "")
-    if key:
-        kw["api_key"] = key
+    names = KEY_ENV.get(provider, ())
+    if settings.llm_api_key:
+        kw["api_key"] = settings.llm_api_key
+    elif names:
+        found = next((n for n in names if os.environ.get(n)), None)
+        if found is None:
+            raise ProviderError(f"No API key for '{provider}': set {names[0]} (or LLM_API_KEY) in .env.", kind="config")
+        if found != names[0]:  # an alias the integration may not read itself
+            kw["api_key"] = os.environ[found]
     if settings.llm_base_url:
         kw["base_url"] = settings.llm_base_url
     if provider == "anthropic":
@@ -101,6 +127,14 @@ def build_chat_model(settings: Settings) -> tuple[Any, str]:
         raise ProviderError(f"The LangChain integration for '{provider}' is not installed ({pkg}).", kind="config") from e
     except ValueError as e:
         raise ProviderError(f"AI provider configuration is invalid: {e}", kind="config") from e
+    except Exception as e:  # e.g. an SDK refusing to build a client
+        raise ProviderError(f"AI provider could not be set up ({type(e).__name__}): {e}"[:300], kind="config") from e
+
+
+def credential_fingerprint(provider: str) -> str:
+    """Changes when the provider's key in the environment changes (cache key; never the key itself)."""
+    raw = "\0".join(os.environ.get(n, "") for n in KEY_ENV.get(provider, ()))
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
 def _status(exc: BaseException) -> int | None:
