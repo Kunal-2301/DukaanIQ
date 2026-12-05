@@ -78,8 +78,13 @@ server on the shop's network and the server sends everything to the cloud later.
   configured, a built-in assistant answers common questions and says that it is not AI. AI use counts against the
   plan's monthly token allowance.
 * **Reports**: daily, weekly and monthly sales, product and category profit, profit and loss, stock valuation,
-  purchases, supplier prices, expenses, wastage and more, as CSV, Excel or PDF. (PDF cannot show
-  Hindi product names yet; CSV and Excel can.)
+  purchases, supplier prices, expenses and wastage, as CSV, Excel or PDF. (PDF cannot show
+  Hindi product names yet; CSV and Excel can.) Under **Forecasts and suggestions**:
+  * **Forecast vs actual**: each day's forecast and its range next to what was sold, and how far off it was.
+  * **Forecast accuracy by item**: forecast quantity against quantity sold, worst first.
+  * **Suggestion results**: what was suggested, what you decided, and what the records show since. Accepting a
+    suggestion is not taken as proof that it worked: a price change is compared with the two weeks before it, and
+    other changes in those weeks are not accounted for.
 
 ## Compliance
 

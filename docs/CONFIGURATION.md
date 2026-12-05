@@ -16,7 +16,7 @@ Deployment folders have their own example files: [`infrastructure/cloud/.env.clo
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ENVIRONMENT` | `development` | `development`, `test` or `production`. Production refuses to start with a `JWT_SECRET` shorter than 32 characters or starting with `change-me`, and the demo seed refuses to run. `test` never exports platform credentials. |
+| `ENVIRONMENT` | `development` | `development`, `test` or `production`. Production refuses to start with a `JWT_SECRET` shorter than 32 characters or starting with `change-me`, and the demo seed refuses to run. `test` never exports platform credentials, and when set in the real environment no `.env` file is read. |
 | `DEPLOYMENT_MODE` | `cloud` | `cloud` (multi-tenant service and sync hub) or `edge` (a shop's local business server). Decides what the sync triggers capture and which writes are refused locally. |
 | `API_PREFIX` | `/api/v1` | URL prefix of every API route. |
 | `LOG_LEVEL` | `INFO` | Python log level. |

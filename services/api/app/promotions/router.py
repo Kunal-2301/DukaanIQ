@@ -7,15 +7,15 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.audit import service as audit
 from app.core.db import utcnow
 from app.core.deps import DB, AuthContext, OrgAuth, require_perm
 from app.core.errors import NotFound, ValidationFailed
 from app.core.schemas import Schema
+from app.promotions import service
 from app.promotions.models import Promotion
-from app.sales.models import Sale, SaleItem
 
 router = APIRouter(prefix="/promotions", tags=["promotions"])
 Manage = Annotated[AuthContext, Depends(require_perm("promotions.manage"))]
@@ -95,26 +95,4 @@ def performance(pid: uuid.UUID, ctx: OrgAuth, db: DB) -> dict:
     p = db.scalar(select(Promotion).where(Promotion.id == pid, Promotion.org_id == ctx.org_id))
     if not p:
         raise NotFound("Promotion not found")
-    row = db.execute(
-        select(
-            func.count(func.distinct(SaleItem.sale_id)),
-            func.coalesce(func.sum(SaleItem.qty), 0),
-            func.coalesce(func.sum(SaleItem.discount_amount), 0),
-            func.coalesce(func.sum(SaleItem.taxable_value), 0),
-            func.coalesce(func.sum(SaleItem.cost_total), 0),
-        )
-        .join(Sale, Sale.id == SaleItem.sale_id)
-        .where(SaleItem.promotion_id == p.id, Sale.status != "voided")
-    ).one()
-    bills, qty, disc, net, cost = row
-    return {
-        "promotion_id": str(p.id),
-        "bills": bills,
-        "units": str(qty),
-        "discount_given": str(disc),
-        "net_sales": str(net),
-        "cost_of_goods": str(cost),
-        "contribution": str(net - cost),
-        "note": "Observed results only. Incremental impact versus no promotion is not measured here; compare "
-        "with the baseline in the promotion's recommendation.",
-    }
+    return service.observed_performance(db, p)

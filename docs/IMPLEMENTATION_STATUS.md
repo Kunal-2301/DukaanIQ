@@ -48,7 +48,12 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - ✅ Reports export CSV (formula-injection safe, UTF-8 BOM) / Excel / PDF: sales daily/weekly/monthly, products,
   categories, profitability, inventory, wastage, purchases, supplier comparison, expenses; exports audited
 - ✅ Tests validate every figure against a hand-calculated scenario (`tests/test_analytics.py`)
-- ⬜ Forecast + recommendation-impact reports (Phase 5)
+- ✅ Forecast reports (`forecast`: each day's sales forecast with its range next to recorded net sales and bills;
+  `forecast-products`: forecast vs sold per item, worst first) and the `recommendation-impact` report (estimate when
+  suggested, decision and reason, what was done, what the records show since: PO status and goods received, price
+  change before/after, offer results); each day is compared with the latest forecast made before it; WAPE, average
+  error, bias and range hits in the notes; estimate and recorded columns labelled apart; acceptance never counted as
+  impact (`app/intelligence/reporting.py`, `tests/test_intelligence_reports.py`)
 ## Phase 5 — Intelligence engine ✅ (backend)
 - ✅ Data quality layer: duplicate bills, missing costs, missing opening stock, negative stock, ledger reconciliation,
   invalid units, timestamp anomalies, unexplained no-sales days, invoice/GRN mismatch, unusual values; score + events
@@ -73,7 +78,8 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   delays
 - ✅ Recommendations: lifecycle (new/viewed/accepted/rejected/snoozed/applied/expired/resolved), feedback, dedupe by
   fingerprint, 30-day reject cooldown, max 7 new alerts per run, explicit approval → *draft* PO / price change (with
-  `prices.manage`) / *draft* promotion; before/after outcome measurement for price changes; Action Centre API
+  `prices.manage`) / *draft* promotion; before/after outcome measurement for price changes (14 whole local days
+  each side, the day of the change left out); Action Centre API
 - ✅ Celery worker (`app.worker`) with nightly beat schedule; API can run jobs inline (`wait` / `JOBS_INLINE`)
 - ✅ Tests: engine mechanics on labelled synthetic data (leakage, metrics, selection, ablation keep/drop, Apriori,
   elasticity) + API end-to-end
@@ -197,6 +203,10 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   dashboard, compose profile `monitoring`. `/metrics` bearer token (`METRICS_TOKEN`), labels are full route
   templates, multiprocess aggregation for uvicorn workers and Celery children, worker metrics endpoint, task
   exceptions counted, edge outbox gauge. Verified live: scrape with token, a failing task fired the job alert
+- ✅ Tracing: OpenTelemetry over OTLP/HTTP (`OTEL_EXPORTER_OTLP_ENDPOINT`): a span per request (route template)
+  with its SQL; health and metrics not traced. Tested against a local collector (`test_traces_are_exported_...`).
+  Found by that test: SQL spans had never worked (the instrumentation refused SQLAlchemy 2.1); fixed by upgrading
+  OpenTelemetry (instrumentation 0.67b1) and adding SQLAlchemy's `asyncio` extra (greenlet), which it imports
 - ✅ Cloud deployment (`infrastructure/cloud/`): Caddy (automatic TLS, security headers, `/metrics` not public,
   client `X-Forwarded-For` not trusted), API (N uvicorn workers), ML worker, single beat, Redis with password,
   optional bundled Postgres, explicit `migrate` step, ops (backup/drill), monitoring. Verified on this machine with

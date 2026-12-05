@@ -156,6 +156,47 @@ def test_sentry_initialises_with_a_dsn():  # type: ignore[no-untyped-def]
     assert out.returncode == 0, out.stderr[-2000:]
 
 
+def test_traces_are_exported_over_otlp_with_http_and_sql_spans(client):  # type: ignore[no-untyped-def]
+    """With OTEL_EXPORTER_OTLP_ENDPOINT set, a request produces spans (the HTTP route and its SQL) that reach the
+    collector. Runs in a subprocess: the tracer provider is process-global."""
+    import subprocess
+    import sys
+
+    code = """
+import http.server, threading
+from fastapi.testclient import TestClient
+from opentelemetry import trace
+from app.core.config import get_settings
+from app.main import create_app
+
+bodies = []
+class Collector(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        bodies.append((self.path, self.headers.get("content-type"), self.rfile.read(int(self.headers["content-length"]))))
+        self.send_response(200); self.end_headers()
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), Collector)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+settings = get_settings().model_copy(update={"otel_exporter_otlp_endpoint": f"http://127.0.0.1:{srv.server_port}/v1/traces"})
+with TestClient(create_app(settings)) as c:
+    r = c.post("/api/v1/auth/login", json={"email": "nobody@example.com", "password": "Wrong-pass-1"})
+    assert r.status_code == 401, r.text
+    assert c.get("/health/live").status_code == 200
+trace.get_tracer_provider().force_flush()
+assert bodies, "no spans exported"
+path, ctype, data = bodies[0]
+blob = b"".join(b for _, _, b in bodies)
+assert path == "/v1/traces" and ctype == "application/x-protobuf", (path, ctype)
+assert b"dukaaniq-api-cloud" in blob  # service name
+assert b"/api/v1/auth/login" in blob  # the HTTP span carries the route
+assert b"SELECT" in blob  # SQL spans from the same request
+assert b"/health/live" not in blob  # health checks are not traced
+print("ok")
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), (out.stdout[-1000:], out.stderr[-3000:])
+
+
 def test_metrics_endpoint_requires_the_token_when_one_is_set(client, settings, monkeypatch):  # type: ignore[no-untyped-def]
     assert client.get("/metrics").status_code == 200  # no token configured (development)
     monkeypatch.setattr(settings, "metrics_token", "scrape-secret")

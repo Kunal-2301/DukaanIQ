@@ -17,6 +17,7 @@ const GROUPS: { key: string; kinds: string[] }[] = [
   { key: "profit", kinds: ["profitability", "products", "categories"] },
   { key: "stock", kinds: ["inventory", "wastage"] },
   { key: "buying", kinds: ["purchases", "supplier-comparison", "expenses"] },
+  { key: "intelligence", kinds: ["forecast", "forecast-products", "recommendation-impact"] },
 ];
 const ICON = { csv: FileText, xlsx: FileSpreadsheet, pdf: FileDown } as const;
 

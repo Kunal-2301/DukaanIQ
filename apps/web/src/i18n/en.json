@@ -1485,6 +1485,7 @@
     },
     "groups": {
       "buying": "Buying and costs",
+      "intelligence": "Forecasts and suggestions",
       "profit": "Profit",
       "sales": "Sales",
       "stock": "Stock"
@@ -1497,6 +1498,14 @@
       "expenses": {
         "name": "Expenses",
         "what": "Every expense by category"
+      },
+      "forecast": {
+        "name": "Forecast vs actual",
+        "what": "Each day's sales forecast next to what was actually sold, and how far off it was"
+      },
+      "forecast-products": {
+        "name": "Forecast accuracy by item",
+        "what": "Forecast quantity against quantity sold for every item, worst first"
       },
       "inventory": {
         "name": "Stock valuation",
@@ -1513,6 +1522,10 @@
       "purchases": {
         "name": "Purchases",
         "what": "Deliveries received and supplier bills"
+      },
+      "recommendation-impact": {
+        "name": "Suggestion results",
+        "what": "What was suggested, what you decided, and what the records show since"
       },
       "sales-daily": {
         "name": "Daily sales",

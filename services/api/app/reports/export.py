@@ -41,9 +41,12 @@ class Report:
     notes: list[str] = field(default_factory=list)
     totals: dict | None = None
     is_estimate: bool = False
+    mixed: bool = False  # estimates and recorded values side by side, in separately labelled columns
 
     @property
     def label(self) -> str:
+        if self.mixed:
+            return "Estimates and actual recorded values (columns are labelled)"
         return "ESTIMATE" if self.is_estimate else "Actual recorded values"
 
 
@@ -152,7 +155,8 @@ def to_pdf(r: Report) -> bytes:
 
 
 def _esc(s: str) -> str:
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    # the PDF uses the built-in Helvetica, which has no rupee sign
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("₹", "Rs ")
 
 
 def render(r: Report, fmt: str) -> bytes:

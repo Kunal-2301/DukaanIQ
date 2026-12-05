@@ -16,6 +16,7 @@ from app.core.deps import DB, Auth, AuthContext
 from app.core.errors import Forbidden, ValidationFailed
 from app.core.money import ZERO, q2
 from app.expenses.models import Expense, ExpenseCategory
+from app.intelligence import reporting as intel
 from app.inventory import service as inv
 from app.inventory.models import WastageRecord
 from app.organisations.models import Store
@@ -38,6 +39,9 @@ KINDS = {
     "purchases": "procurement.view",
     "supplier-comparison": "procurement.view",
     "expenses": "expenses.view",
+    "forecast": "forecasting.view",
+    "forecast-products": "forecasting.view",
+    "recommendation-impact": "recommendations.view",
 }
 C = Column
 
@@ -377,7 +381,119 @@ def build(kind: str, ctx: AuthContext, db, w: an.Window, ids: list[uuid.UUID] | 
                 "expenses covering a period are spread across that period."
             ],
         )
+    if kind in ("forecast", "forecast-products", "recommendation-impact"):
+        return _intelligence_report(kind, ctx, db, w, ids)
     raise Forbidden("Report not available")  # pragma: no cover
+
+
+ESTIMATE_NOTE = "Forecasts are estimates. Actual figures are recorded sales: net of GST, voided bills excluded."
+
+
+def _n(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def _accuracy_note(acc: intel.Accuracy, what: str, money: bool) -> str:
+    if not acc.days:
+        return f"No {what} can be checked yet: none of the forecast days in this period is over."
+    unit = (lambda v: f"Rs {q2(v)}") if money else (lambda v: f"{q2(v)}")
+    parts = [f"Checked on {_n(acc.days, 'forecast day')} that {'is' if acc.days == 1 else 'are'} over"]
+    if acc.wape_pct is not None:
+        parts.append(f"typical error {acc.wape_pct}% of actual (WAPE: total absolute error ÷ total actual)")
+    parts.append(f"average error {unit(acc.abs_error / acc.days)} a day")
+    bias = (acc.forecast - acc.actual) / acc.days
+    parts.append(f"forecasts were {'higher' if bias > 0 else 'lower'} than actual by {unit(abs(bias))} a day on average")
+    if acc.ranged:
+        parts.append(f"actual inside the forecast range on {acc.in_range} of {acc.ranged} days")
+    return "; ".join(parts) + "."
+
+
+def _intelligence_report(kind: str, ctx: AuthContext, db, w: an.Window, ids: list[uuid.UUID] | None) -> Report:
+    from zoneinfo import ZoneInfo
+
+    org = ctx.tenant_id
+    today = dt.datetime.now(ZoneInfo(w.tz)).date()
+    if kind == "forecast":
+        rows, info = intel.forecast_vs_actual(db, org, all_store_ids(db, ctx, ids), w.start, w.end, w.tz, today)
+        cols = [
+            C("date", "Date"),
+            C("store", "Store"),
+            C("made_on", "Forecast made with data up to"),
+            C("net_forecast", "Forecast net sales (estimate)", True),
+            C("net_low", "Range low (estimate)", True),
+            C("net_high", "Range high (estimate)", True),
+            C("net_actual", "Actual net sales", True),
+            C("net_difference", "Actual minus forecast", True),
+            C("in_range", "Actual inside range"),
+            C("bills_forecast", "Forecast bills (estimate)", True),
+            C("bills_actual", "Actual bills", True),
+            C("confidence", "Confidence"),
+            C("method", "Method"),
+            C("basis", "Based on"),
+        ]
+        notes = [
+            _accuracy_note(info["net"], "net sales forecasts", True),
+            "Each day shows the most recent forecast made before that day. Days without a forecast are not listed.",
+            ESTIMATE_NOTE,
+        ]
+        if info["synthetic"]:
+            notes.append("Some forecasts were made on synthetic demo data, not on real sales.")
+        return Report(
+            "Forecast vs actual sales", cols, rows, totals=info["totals"] if rows else None, notes=notes, mixed=True
+        )
+    if kind == "forecast-products":
+        rows, info = intel.product_accuracy(db, org, all_store_ids(db, ctx, ids), w.start, w.end, w.tz, today)
+        cols = [
+            C("store", "Store"),
+            C("product", "Product"),
+            C("category", "Category"),
+            C("unit", "Unit"),
+            C("days", "Days compared", True),
+            C("forecast_qty", "Forecast quantity (estimate)", True),
+            C("actual_qty", "Quantity sold", True),
+            C("difference", "Sold minus forecast", True),
+            C("abs_error", "Absolute error", True),
+            C("wape_pct", "Error % of sold (WAPE)", True),
+        ]
+        notes = [
+            _accuracy_note(info["acc"], "product forecasts", False),
+            "Worst-forecast items first. Each day uses the most recent forecast made before it; days not yet over are "
+            "left out.",
+            "Forecasts estimate demand; on days an item ran out, it could not sell as much as was forecast.",
+        ]
+        if info["synthetic"]:
+            notes.append("Some forecasts were made on synthetic demo data, not on real sales.")
+        totals = _totals(rows, cols, ["forecast_qty", "actual_qty", "difference", "abs_error"]) if rows else None
+        return Report("Forecast accuracy by product", cols, rows, totals=totals, notes=notes, mixed=True)
+    rows, info = intel.recommendation_impact(db, org, ids, w, today)
+    c = info["counts"]
+    cols = [
+        C("created", "Suggested on"),
+        C("store", "Store"),
+        C("kind", "Type"),
+        C("title", "Suggestion"),
+        C("confidence", "Confidence"),
+        C("estimate", "Expected impact (estimate when suggested)"),
+        C("status", "Decision"),
+        C("decided_on", "Decided on"),
+        C("owner_note", "Reason given"),
+        C("action", "What was done"),
+        C("outcome", "What the records show since (actual)"),
+        C("basis", "Based on"),
+    ]
+    notes = [
+        f"{_n(info['total'], 'suggestion')} in this period: {c['applied']} applied, {c['accepted']} accepted but not "
+        f"applied, {c['rejected']} rejected, {c['open']} still open, {c['other']} expired, postponed or marked done. "
+        f"{_n(c['measured'], 'price change')} with a before/after measurement.",
+        "Accepting or applying a suggestion is not proof that it helped. Outcomes are recorded figures before and "
+        "after the change; seasonality, events and other changes are not controlled for.",
+        "Expected impact is the estimate made when the suggestion was created; it is not a result.",
+    ]
+    if info["alerts"]:
+        notes.append(
+            f"{_n(info['alerts'], 'alert')} (risks to look at) also raised; alerts propose no change and are not listed."
+        )
+    return Report("Recommendation impact", cols, rows, notes=notes, mixed=True)
 
 
 def _tz(w: an.Window):

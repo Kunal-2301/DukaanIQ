@@ -64,7 +64,7 @@ are also reported descriptively, with confidence intervals and the label "associ
 | `pricing.py` | GST-aware what-if for a price change: contribution per unit and margin; price elasticity estimated only when the item's own price really varied (log-log regression with weekday controls, \|t\| ≥ 2), otherwise clearly labelled assumption scenarios and the break-even volume change |
 | `offers.py` | Combo offers from basket rules (with cannibalisation and break-even uplift, only when plausible), expiry clearance (forecast vs remaining batch), dead stock, happy hours for food businesses with 8+ weeks of data |
 | `risk.py` | Declining revenue, margin squeeze, sales outside the forecast interval, cost increases, unusual expenses, repeated count discrepancies, excessive wastage, slow-moving stock, frequent stockouts, supplier delays |
-| `recommendations.py` | Lifecycle (new → viewed → accepted/rejected/snoozed → applied → resolved/expired), feedback, de-duplication, 30-day cooldown after a rejection, at most 7 new alerts per run. Approving one creates a *draft* PO, a price change (with `prices.manage`) or a *draft* promotion. Price changes are followed up with a before/after comparison. |
+| `recommendations.py` | Lifecycle (new → viewed → accepted/rejected/snoozed → applied → resolved/expired), feedback, de-duplication, 30-day cooldown after a rejection, at most 7 new alerts per run. Approving one creates a *draft* PO, a price change (with `prices.manage`) or a *draft* promotion. Price changes are followed up with a before/after comparison (14 whole days in the business's timezone on each side, the day of the change left out). |
 
 ## Running and "training"
 

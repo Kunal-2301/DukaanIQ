@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,6 +19,7 @@ from app.audit import service as audit
 from app.core.db import utcnow
 from app.core.deps import AuthContext
 from app.core.errors import Conflict, NotFound, ValidationFailed
+from app.core.money import q2
 from app.intelligence.models import Recommendation, RecommendationFeedback
 
 OPEN = ("new", "viewed", "accepted")
@@ -294,13 +296,76 @@ def apply(db: Session, r: Recommendation, ctx: AuthContext) -> Recommendation:
     return r
 
 
-def measure_outcomes(db: Session, org_id: uuid.UUID, min_days: int = 14) -> int:
-    """For applied price changes with enough elapsed time: compare units/day and contribution/day before vs after.
-    Observational: other factors may also have changed."""
+OUTCOME_WINDOW_DAYS = 14
+OUTCOME_NOTE = "Before/after comparison of recorded sales; seasonality and other changes are not controlled for."
+
+
+def change_day(r: Recommendation, tz: str) -> dt.date:
+    """The local calendar day a suggestion was applied on."""
+    when = r.acted_at or r.created_at
+    return when.astimezone(ZoneInfo(tz)).date()
+
+
+def price_change_outcome(
+    db: Session, r: Recommendation, tz: str, today: dt.date, window_days: int = OUTCOME_WINDOW_DAYS
+) -> dict | None:
+    """Units and contribution per day for the product in the `window_days` whole local days before the change and
+    the same number after it (the day of the change itself is left out). None until the after-window is over.
+    Observational: it does not show that the price change caused the difference."""
     from sqlalchemy import func
 
     from app.sales.models import Sale, SaleItem
 
+    changed = change_day(r, tz)
+    after_end = changed + dt.timedelta(days=window_days)  # last day of the after-window
+    if today <= after_end:
+        return None
+    pid = uuid.UUID(r.applied_ref["product_id"])
+    z = ZoneInfo(tz)
+
+    def per_day(first: dt.date, last: dt.date) -> tuple[Decimal, Decimal]:
+        s = dt.datetime.combine(first, dt.time.min, z)
+        e = dt.datetime.combine(last + dt.timedelta(days=1), dt.time.min, z)
+        qty, contribution = db.execute(
+            select(
+                func.coalesce(func.sum(SaleItem.qty), 0),
+                func.coalesce(func.sum(SaleItem.taxable_value - SaleItem.cost_total), 0),
+            )
+            .join(Sale, Sale.id == SaleItem.sale_id)
+            .where(
+                Sale.org_id == r.org_id,
+                SaleItem.product_id == pid,
+                Sale.status != "voided",
+                Sale.sold_at >= s,
+                Sale.sold_at < e,
+            )
+        ).one()
+        return Decimal(qty) / window_days, Decimal(contribution) / window_days
+
+    b_first, b_last = changed - dt.timedelta(days=window_days), changed - dt.timedelta(days=1)
+    a_first, a_last = changed + dt.timedelta(days=1), after_end
+    before, after = per_day(b_first, b_last), per_day(a_first, a_last)
+    return {
+        "measured": True,
+        "window_days": window_days,
+        "changed_on": changed.isoformat(),
+        "before": [b_first.isoformat(), b_last.isoformat()],
+        "after": [a_first.isoformat(), a_last.isoformat()],
+        "units_per_day_before": str(before[0].quantize(Decimal("0.001"))),
+        "units_per_day_after": str(after[0].quantize(Decimal("0.001"))),
+        "contribution_per_day_before": str(q2(before[1])),
+        "contribution_per_day_after": str(q2(after[1])),
+        "note": OUTCOME_NOTE,
+    }
+
+
+def measure_outcomes(db: Session, org_id: uuid.UUID, today: dt.date | None = None) -> int:
+    """Stores the before/after outcome of applied price changes once their after-window is over."""
+    from app.organisations.models import Organisation
+
+    org = db.get(Organisation, org_id)
+    tz = org.timezone if org else "Asia/Kolkata"
+    today = today or dt.datetime.now(ZoneInfo(tz)).date()
     n = 0
     for r in db.scalars(
         select(Recommendation).where(
@@ -309,40 +374,10 @@ def measure_outcomes(db: Session, org_id: uuid.UUID, min_days: int = 14) -> int:
     ):
         if r.outcome.get("measured"):
             continue
-        applied = dt.date.fromisoformat(r.applied_ref.get("applied_on", (r.acted_at or r.created_at).date().isoformat()))
-        if (utcnow().date() - applied).days < min_days:
-            continue
-        pid = uuid.UUID(r.applied_ref["product_id"])
-
-        def window(a: dt.date, b: dt.date, pid: uuid.UUID = pid) -> tuple[float, float]:
-            row = db.execute(
-                select(
-                    func.coalesce(func.sum(SaleItem.qty), 0),
-                    func.coalesce(func.sum(SaleItem.taxable_value - SaleItem.cost_total), 0),
-                )
-                .join(Sale, Sale.id == SaleItem.sale_id)
-                .where(
-                    SaleItem.product_id == pid,
-                    Sale.status != "voided",
-                    func.date(Sale.sold_at) >= a,
-                    func.date(Sale.sold_at) < b,
-                )
-            ).one()
-            days = (b - a).days
-            return float(row[0]) / days, float(row[1]) / days
-
-        before = window(applied - dt.timedelta(days=min_days), applied)
-        after = window(applied, applied + dt.timedelta(days=min_days))
-        r.outcome = {
-            "measured": True,
-            "window_days": min_days,
-            "units_per_day_before": round(before[0], 3),
-            "units_per_day_after": round(after[0], 3),
-            "contribution_per_day_before": round(before[1], 2),
-            "contribution_per_day_after": round(after[1], 2),
-            "note": "Before/after comparison; seasonality and other changes are not controlled for.",
-        }
-        n += 1
+        out = price_change_outcome(db, r, tz, today)
+        if out is not None:
+            r.outcome = out
+            n += 1
     return n
 
 

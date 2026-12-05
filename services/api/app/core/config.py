@@ -158,7 +158,9 @@ def export_credentials(
 
 @lru_cache
 def get_settings() -> Settings:
-    s = Settings()
+    # The test suite (ENVIRONMENT=test in the real environment) reads no .env file: a developer's keys, prices or
+    # limits there must not change what the tests see.
+    s = Settings(_env_file=None) if os.environ.get("ENVIRONMENT") == "test" else Settings()
     if s.is_production and (s.jwt_secret.startswith("change-me") or len(s.jwt_secret) < 32):
         raise RuntimeError("JWT_SECRET must be set to a strong secret (32+ characters) in production")
     if s.environment != "test":  # the test suite never sees real keys

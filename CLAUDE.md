@@ -94,9 +94,12 @@ E2E_BASE_URL=http://localhost:3020 E2E_ADMIN_EMAIL=<super admin> npx playwright 
 - Bill totals are rounded to the rupee (round_off) — compute expected payments accordingly in tests.
 - Sales older than 30 days need `origin` != "online" (e.g. `device_offline`) in tests/imports.
 - rapidfuzz 3 does not lowercase by default: pass `processor=utils.default_process`.
-- Tests replace the LLM with `set_provider_override(...)`; no LLM credentials on this machine. Wire-level provider
+- With `ENVIRONMENT=test` in the real environment (conftest sets it) `get_settings()` reads **no** `.env` file, so the
+  developer's keys/prices/limits never reach tests. Tests replace the LLM with `set_provider_override(...)`. Wire-level provider
   tests (`test_copilot.py::Wire`) patch `httpx.Client.send` AND `httpx2.Client.send` (the Anthropic/OpenAI SDKs use
   httpx2); unknown hosts fail the test, `testserver` passes through.
+- Reports: kinds in `app/reports/router.py` (`KINDS` -> permission); forecast/impact rows in
+  `app/intelligence/reporting.py`. PDF uses built-in Helvetica: no ₹ (rendered as "Rs") and no Devanagari.
 - Strict tool schemas: no min/max/length/pattern/default keys (see `tools._strict`).
 - **New tenant table?** Add it to `app/sync/policy.py` (`POLICIES` or `CLOUD_ONLY`); if replicated, also create its
   trigger in the migration (`CREATE TRIGGER <t>_sync AFTER INSERT OR UPDATE OR DELETE ... EXECUTE FUNCTION
