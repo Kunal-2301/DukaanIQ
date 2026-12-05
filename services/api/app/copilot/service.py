@@ -17,6 +17,8 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -29,7 +31,7 @@ from app.copilot import tools as toolbox
 from app.copilot import usage
 from app.copilot.models import AIConversation, AIMessage, AIToolCall
 from app.copilot.providers import LLMProvider, ProviderError, get_provider
-from app.copilot.providers.base import ToolOutcome, Usage
+from app.copilot.providers.base import ToolOutcome, Turn, Usage
 from app.core import ratelimit
 from app.core.config import get_settings
 from app.core.db import utcnow
@@ -233,9 +235,19 @@ def _audit_tool(
     return row
 
 
-def chat(
+@dataclass
+class Started:
+    """A question accepted (rate limit, budget and conversation checked; the user's message saved)."""
+
+    conv: AIConversation
+    provider: LLMProvider
+    text: str
+    history: list[tuple[str, str]]
+
+
+def begin(
     db: Session, sc: StoreContext, text: str, conversation_id: uuid.UUID | None = None, provider: LLMProvider | None = None
-) -> dict:
+) -> Started:
     settings = get_settings()
     text = sanitise(text)
     ratelimit.hit(f"ai-chat:{sc.auth.user_id}", settings.ai_chat_rate_limit_per_minute, 60)
@@ -258,13 +270,22 @@ def chat(
         db.add(conv)
         db.flush()
     history = _history(db, conv)
-    user_msg = AIMessage(org_id=sc.org_id, conversation_id=conv.id, role="user", content=text)
-    db.add(user_msg)
+    db.add(AIMessage(org_id=sc.org_id, conversation_id=conv.id, role="user", content=text))
     db.flush()
+    return Started(conv, provider, text, history)
 
+
+def run(db: Session, sc: StoreContext, st: Started, *, stream: bool = False) -> Iterator[dict[str, Any]]:
+    """The tool loop, as events: `start`; `delta` (answer text as it arrives, from providers that stream); `reset`
+    (text streamed in a turn that turned out to call tools: discard it); `tool` (a lookup is running); `done` (the
+    saved answer, the same payload as `chat` returns). Every turn and tool call is metered and audited as before.
+    With `stream`, providers that can stream are asked to; the others answer in one piece (one `delta`)."""
+    conv, provider = st.conv, st.provider
+    yield {"type": "start", "conversation_id": str(conv.id), "assistant": _assistant(provider, provider.model)}
     specs = toolbox.tool_specs(sc)
-    system = system_prompt(sc, text)
-    msgs = provider.start(history, text)
+    system = system_prompt(sc, st.text)
+    msgs = provider.start(st.history, st.text)
+    streams = getattr(provider, "stream", None) if stream else None
     total = Usage()
     tools_used: list[str] = []
     citations: list[dict] = []
@@ -273,8 +294,19 @@ def chat(
     try:
         for _step in range(MAX_STEPS):
             t0 = time.perf_counter()
+            streamed = False
             try:
-                turn = provider.respond(system, msgs, specs)
+                if streams:
+                    turn = None
+                    for piece in streams(system, msgs, specs):
+                        if isinstance(piece, Turn):
+                            turn = piece
+                        else:
+                            streamed = True
+                            yield {"type": "delta", "text": piece}
+                    assert turn is not None
+                else:
+                    turn = provider.respond(system, msgs, specs)
             except ProviderError:
                 usage.record(
                     db,
@@ -311,9 +343,14 @@ def chat(
                 answer = turn.text
                 if stop == "max_tokens":
                     answer = (answer + "\n\n(The answer was cut short. Ask a narrower question.)").strip()
+                if not streamed and answer:
+                    yield {"type": "delta", "text": answer}
                 break
+            if streamed:
+                yield {"type": "reset"}
             outcomes: list[ToolOutcome] = []
             for call in turn.tool_calls:
+                yield {"type": "tool", "name": call.name}
                 t1 = time.perf_counter()
                 out, status = toolbox.run_tool(db, sc, call.name, call.input)
                 ms_tool = int((time.perf_counter() - t1) * 1000)
@@ -355,10 +392,11 @@ def chat(
     db.add(reply)
     conv.updated_at = utcnow()
     db.flush()
-    return {
+    yield {
+        "type": "done",
         "conversation_id": str(conv.id),
         "message": message_dict(reply),
-        "assistant": {"provider": provider.name, "is_ai": provider.is_ai, "model": model},
+        "assistant": _assistant(provider, model),
         "usage": {
             "input_tokens": total.input_tokens,
             "output_tokens": total.output_tokens,
@@ -367,6 +405,21 @@ def chat(
             "cost_usd_estimate": str(usage.cost_usd(total)) if provider.is_ai else "0",
         },
     }
+
+
+def _assistant(provider: LLMProvider, model: str) -> dict[str, Any]:
+    return {"provider": provider.name, "is_ai": provider.is_ai, "model": model}
+
+
+def chat(
+    db: Session, sc: StoreContext, text: str, conversation_id: uuid.UUID | None = None, provider: LLMProvider | None = None
+) -> dict:
+    """Ask and wait for the whole answer (the streaming endpoint sends the same events as they happen)."""
+    done: dict[str, Any] = {}
+    for ev in run(db, sc, begin(db, sc, text, conversation_id, provider)):
+        if ev["type"] == "done":
+            done = {k: v for k, v in ev.items() if k != "type"}
+    return done
 
 
 def tool_calls(db: Session, sc: StoreContext, conv: AIConversation) -> list[dict[str, Any]]:

@@ -6,8 +6,9 @@ import { Archive, Database, MessageSquarePlus, Send } from "lucide-react";
 import { Empty, ErrorNote, QueryState } from "@/components/data";
 import { useSave } from "@/components/kit";
 import { Badge, Button, Dialog, PageHeader, Panel, Spinner, Textarea, cx } from "@/components/ui";
-import { del, get, post } from "@/lib/api";
+import { del, get } from "@/lib/api";
 import { useCan, useTimezone } from "@/lib/auth";
+import { streamChat } from "@/lib/copilot";
 import { dateTime, number, time } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 
@@ -84,34 +85,68 @@ function Chat({ cid, onStarted, status }: { cid: string | null; onStarted: (id: 
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const [pending, setPending] = useState<string | null>(null);
+  const [draft, setDraft] = useState(""); // the answer so far, as it is written
+  const [lookingUp, setLookingUp] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   const [sources, setSources] = useState<string[] | null>(null);
   const end = useRef<HTMLDivElement>(null);
-  const conv = useQuery({
-    queryKey: ["copilot", "conversation", cid],
-    queryFn: () => get<{ id: string; title: string | null; messages: Message[] }>(`/copilot/conversations/${cid}`),
-    enabled: !!cid,
-  });
-  const send = useSave(
-    (message: string) => post<{ conversation_id: string; message: Message }>("/copilot/chat", { message, conversation_id: cid }),
-    [["copilot", "conversations"], ["copilot", "usage"]],
-    (r) => {
-      const out = r as { conversation_id: string };
-      setPending(null);
-      if (out.conversation_id !== cid) onStarted(out.conversation_id);
-      else qc.invalidateQueries({ queryKey: ["copilot", "conversation", cid] });
-    },
-  );
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  const loadConversation = (id: string) => get<{ id: string; title: string | null; messages: Message[] }>(`/copilot/conversations/${id}`);
+  const conv = useQuery({ queryKey: ["copilot", "conversation", cid], queryFn: () => loadConversation(cid!), enabled: !!cid });
   const archive = useSave(() => del(`/copilot/conversations/${cid}`), [["copilot", "conversations"]], () => onStarted(null));
   const messages = (conv.data?.messages ?? []).filter((m) => m.role === "user" || m.role === "assistant");
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, pending]);
+  }, [messages.length, pending, draft]);
   const submit = (msg: string) => {
     const m = msg.trim();
-    if (!m || send.isPending) return;
+    if (!m || busy) return;
     setPending(m);
     setText("");
-    send.mutate(m, { onError: () => setPending(null) });
+    setDraft("");
+    setLookingUp(false);
+    setError(null);
+    setBusy(true);
+    abort.current = new AbortController();
+    streamChat(
+      { message: m, conversation_id: cid },
+      (e) => {
+        if (e.type === "delta") {
+          setLookingUp(false);
+          setDraft((d) => d + e.text);
+        } else if (e.type === "reset") setDraft("");
+        else if (e.type === "tool") {
+          setDraft("");
+          setLookingUp(true);
+        }
+      },
+      abort.current.signal,
+    )
+      .then(async (done) => {
+        qc.invalidateQueries({ queryKey: ["copilot", "conversations"] });
+        qc.invalidateQueries({ queryKey: ["copilot", "usage"] });
+        // load the saved conversation before the draft goes, so the answer never disappears for a moment
+        if (done.conversation_id !== cid) {
+          await qc.prefetchQuery({ queryKey: ["copilot", "conversation", done.conversation_id], queryFn: () => loadConversation(done.conversation_id) });
+          onStarted(done.conversation_id);
+        } else {
+          await qc.invalidateQueries({ queryKey: ["copilot", "conversation", cid] });
+        }
+        setPending(null);
+        setDraft("");
+      })
+      .catch((e: unknown) => {
+        if ((e as Error)?.name === "AbortError") return;
+        setError(e);
+        setPending(null);
+        setDraft("");
+      })
+      .finally(() => {
+        setBusy(false);
+        setLookingUp(false);
+      });
   };
   return (
     <Panel bodyClassName="flex min-h-[60dvh] flex-col p-0">
@@ -141,16 +176,24 @@ function Chat({ cid, onStarted, status }: { cid: string | null; onStarted: (id: 
               <li className="flex flex-col items-end">
                 <div className="max-w-[85%] whitespace-pre-wrap rounded-[var(--radius-panel)] bg-ink px-3 py-2 text-paper">{pending}</div>
               </li>
-              <li className="flex items-center gap-2 text-sm text-muted">
-                <Spinner />
-                {t("copilot.thinking")}
-              </li>
+              {draft ? (
+                <li className="flex flex-col items-start" aria-live="polite">
+                  <div className="max-w-[92%] rounded-[var(--radius-panel)] border border-rule bg-paper px-3 py-2">
+                    <RichText text={draft} />
+                  </div>
+                </li>
+              ) : (
+                <li className="flex items-center gap-2 text-sm text-muted" aria-live="polite">
+                  <Spinner />
+                  {lookingUp ? t("copilot.lookingUp") : t("copilot.thinking")}
+                </li>
+              )}
             </>
           ) : null}
         </ol>
-        {send.isError ? (
+        {error ? (
           <div className="mt-3">
-            <ErrorNote error={send.error} />
+            <ErrorNote error={error} />
           </div>
         ) : null}
         <div ref={end} />
@@ -177,7 +220,7 @@ function Chat({ cid, onStarted, status }: { cid: string | null; onStarted: (id: 
             }
           }}
         />
-        <Button type="submit" variant="primary" busy={send.isPending} disabled={!text.trim()} aria-label={t("copilot.send")}>
+        <Button type="submit" variant="primary" busy={busy} disabled={!text.trim()} aria-label={t("copilot.send")}>
           <Send className="size-4" />
         </Button>
         {cid ? (

@@ -145,7 +145,16 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - 🟡 Only anthropic, openai and google_genai integrations are installed; other providers need their
   `langchain-<provider>` package and are untested. OpenAI/Gemini get non-strict function calling (our optional tool
   fields don't meet OpenAI strict mode)
-- 🟡 Copilot answers are not streamed (single response per request); no Hindi-specific evaluation set yet
+- ✅ **Streamed answers** (`POST /copilot/chat/stream`, newline-delimited JSON: start, delta, tool, reset, done,
+  error): the text appears as the model writes it, "Checking your records…" while a tool runs. Same checks as
+  `/copilot/chat` (permission, rate limit, budget refuse before the stream starts); the conversation, usage and
+  cost are saved the same way, and a closed tab still keeps the question and the usage. Wire-tested for OpenAI and
+  Claude streams (incl. usage); Gemini uses the same LangChain `.stream()` but has no streaming wire test. Measured
+  arriving word by word through the Next.js proxy and through Caddy 2.11.9 with the production `encode` setting
+  (newline-delimited JSON is not compressed, so it is not held back) with a slowed fake provider; browser test
+  `e2e/copilot.spec.ts`
+  (built-in assistant, no AI credits). Not live-checked with a real provider's stream
+- 🟡 No Hindi-specific evaluation set yet
 - 🟡 No OCR without an AI provider (scanned PDFs/photos need manual entry); multi-page invoices > 20 pages are cut
 ## Phase 7 — Hybrid edge/cloud sync ✅ (design: `docs/SYNC_DESIGN.md`)
 - ✅ Same codebase runs as cloud or local business server (`DEPLOYMENT_MODE=edge`); POS talks only to the local server

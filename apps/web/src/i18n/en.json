@@ -575,6 +575,7 @@
     "builtIn": "Built-in assistant",
     "got": "Got back",
     "intro": "Try one of these, or ask your own question:",
+    "lookingUp": "Checking your records…",
     "new": "New question",
     "noSources": "No sources recorded for this answer",
     "placeholder": "Ask a question",

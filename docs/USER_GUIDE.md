@@ -80,7 +80,8 @@ server on the shop's network and the server sends everything to the cloud later.
   Nothing changes until you act: **Create draft purchase order**, **Change the price** and **Create draft offer**
   ask for your confirmation, and drafts still need approving. Mark a suggestion **Done**, **Later** or dismiss it.
 * **Ask DukaanIQ**: questions in plain language, such as "what sold best last week?". The assistant answers
-  from your business's records through the same permissions you have, and shows its sources. When no AI provider is
+  from your business's records through the same permissions you have, and shows its sources. The answer appears as
+  it is written (**Checking your records…** while it looks something up). When no AI provider is
   configured, a built-in assistant answers common questions and says that it is not AI. AI use counts against the
   plan's monthly token allowance.
 * **Reports**: daily, weekly and monthly sales, product and category profit, profit and loss, stock valuation,

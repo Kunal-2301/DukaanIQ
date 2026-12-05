@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Iterator
 from typing import Any
 
 import structlog
@@ -193,6 +194,14 @@ def usage_of(msg: Any) -> Usage:
     )
 
 
+def _text_of(msg: Any) -> str:
+    """Text of a message or chunk, whichever form the integration uses (str content or content blocks)."""
+    t = msg.text  # a str (property) in current langchain-core; a method in older releases
+    if isinstance(t, str):
+        return str(t)
+    return str(t() if callable(t) else t or "")
+
+
 def stop_of(msg: Any) -> str:
     meta = getattr(msg, "response_metadata", None) or {}
     norm = meta.get("normalized_finish_reason")
@@ -243,9 +252,7 @@ class LangChainProvider:
         except Exception as e:
             raise map_error(e, self.name, self.model) from e
 
-    def respond(self, system: str, messages: list[Any], tools: list[ToolSpec]) -> Turn:
-        from langchain_core.messages import SystemMessage
-
+    def _bind(self, tools: list[ToolSpec]) -> Any:
         strict = {"strict": True} if self.strict_tools else {}
         defs = [
             {
@@ -256,14 +263,14 @@ class LangChainProvider:
         ]
         try:
             if not defs:
-                bound = self.chat
-            elif self.strict_tools:
-                bound = self.chat.bind_tools(defs, strict=True)
-            else:
-                bound = self.chat.bind_tools(defs)
+                return self.chat
+            if self.strict_tools:
+                return self.chat.bind_tools(defs, strict=True)
+            return self.chat.bind_tools(defs)
         except Exception as e:
             raise map_error(e, self.name, self.model) from e
-        msg = self._invoke(bound, [SystemMessage(content=system), *messages], **self.call_kwargs)
+
+    def _turn(self, msg: Any) -> Turn:
         stop = stop_of(msg)
         calls = [
             ToolCall(id=c["id"] or f"call_{i}", name=c["name"], input=dict(c["args"] or {}))
@@ -277,7 +284,7 @@ class LangChainProvider:
             )
             for i, c in enumerate(getattr(msg, "invalid_tool_calls", None) or [])
         ]
-        text = msg.text if isinstance(msg.text, str) else str(msg.text)
+        text = _text_of(msg)
         if stop == "refusal":
             text = "I can't help with that request."
         return Turn(
@@ -288,6 +295,33 @@ class LangChainProvider:
             model=(msg.response_metadata or {}).get("model_name") or self.model,
             raw_assistant=msg,
         )
+
+    def respond(self, system: str, messages: list[Any], tools: list[ToolSpec]) -> Turn:
+        from langchain_core.messages import SystemMessage
+
+        bound = self._bind(tools)
+        return self._turn(self._invoke(bound, [SystemMessage(content=system), *messages], **self.call_kwargs))
+
+    def stream(self, system: str, messages: list[Any], tools: list[ToolSpec]) -> Iterator[str | Turn]:
+        """Like `respond`, but yields the answer's text as it arrives, then the complete Turn (the chunks summed:
+        tool calls, usage and stop reason come out the same as from `respond`)."""
+        from langchain_core.messages import SystemMessage
+
+        bound = self._bind(tools)
+        full: Any = None
+        try:
+            for chunk in bound.stream([SystemMessage(content=system), *messages], **self.call_kwargs):
+                full = chunk if full is None else full + chunk
+                piece = _text_of(chunk)
+                if piece:
+                    yield piece
+        except ProviderError:
+            raise
+        except Exception as e:
+            raise map_error(e, self.name, self.model) from e
+        if full is None:
+            raise ProviderError("The AI provider returned no answer.", kind="error")
+        yield self._turn(full)
 
     def append_turn(self, messages: list[Any], turn: Turn, outcomes: list[ToolOutcome]) -> None:
         # The provider's own AIMessage goes back unchanged (Claude thinking blocks / Gemini thought signatures kept),

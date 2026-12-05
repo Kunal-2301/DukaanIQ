@@ -119,7 +119,7 @@ jobs:
       # demo-owner needs the demo data and admin a platform account; the rest create their own businesses
       - name: Acceptance tests (desktop and phone)
         working-directory: apps/web
-        run: npx playwright test e2e/billing.spec.ts e2e/bills.spec.ts e2e/purchases.spec.ts e2e/settings.spec.ts e2e/kitchen.spec.ts e2e/offline.spec.ts e2e/offers.spec.ts
+        run: npx playwright test e2e/billing.spec.ts e2e/bills.spec.ts e2e/purchases.spec.ts e2e/settings.spec.ts e2e/kitchen.spec.ts e2e/offline.spec.ts e2e/offers.spec.ts e2e/copilot.spec.ts
       - name: Reports and logs on failure
         if: failure()
         run: tail -100 /tmp/api.log /tmp/web.log

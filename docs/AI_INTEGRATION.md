@@ -91,7 +91,9 @@ calling. Business code never imports a provider SDK.
 
 ## Limits
 
-* Answers are not streamed (one response per message).
+* Answers stream (`POST /copilot/chat/stream`) for OpenAI and Claude, checked against recorded stream responses;
+  Gemini streams through the same LangChain call without a recorded test, and no live stream has been checked.
+  `POST /copilot/chat` still returns the whole answer at once.
 * No OCR without a model: scanned PDFs and photos need manual entry. Documents longer than 20 pages are cut.
 * No Hindi-specific evaluation set yet.
 * Cost figures are estimates from the configured prices.

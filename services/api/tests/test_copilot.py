@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -315,6 +316,10 @@ class Wire:
             if isinstance(reply, Exception):
                 raise reply
             status, payload = reply
+            if status == "sse":  # a streamed answer: server-sent events, as the provider sends them
+                return mod.Response(
+                    200, content=payload.encode(), headers={"content-type": "text/event-stream"}, request=request
+                )
             return mod.Response(status, json=payload, request=request)
 
         return send
@@ -582,3 +587,190 @@ def test_tool_outputs_are_json_serialisable(shop, app):  # type: ignore[no-untyp
             assert status in ("ok", "error"), (name, out)
             assert status == "ok" or out.get("error") not in ("tool_failed", "invalid_input"), (name, out)
         s.rollback()
+
+
+# ---------------------------------------------------------------------------------------------- streamed answers
+
+
+def _stream(api, message, expected=200, **kw):  # type: ignore[no-untyped-def]
+    r = api.c.post("/api/v1/copilot/chat/stream", json={"message": message, **kw}, headers=api.headers())
+    assert r.status_code == expected, r.text
+    if expected != 200:
+        return r.json()
+    assert r.headers["content-type"].startswith("application/x-ndjson")
+    return [json.loads(line) for line in r.text.splitlines() if line]
+
+
+class Streaming(Scripted):
+    """Scripted, but answers word by word; a turn that calls tools first says a few words (then a reset)."""
+
+    def stream(self, system, messages, tools):  # type: ignore[no-untyped-def]
+        turn = self.respond(system, messages, tools)
+        yield from ["Let me ", "check. "] if turn.tool_calls else re.findall(r"\S+\s*", turn.text)
+        yield turn
+
+
+def test_streamed_answers_arrive_in_pieces_and_are_saved(shop):  # type: ignore[no-untyped-def]
+    api = shop["api"]
+    say = answer_from(lambda o: f"Net sales were ₹{o['get_sales_summary']['current']['net_sales']} last week.")
+    set_provider_override(Streaming(call(("get_sales_summary", {})), say))
+    ev = _stream(api, "How did last week go?")
+    kinds = [e["type"] for e in ev]
+    assert kinds[0] == "start" and kinds[-1] == "done"
+    assert kinds[1:5] == ["delta", "delta", "reset", "tool"] and ev[4]["name"] == "get_sales_summary"
+    words = [e["text"] for e in ev[5:-1]]
+    assert len(words) == 6 and "".join(words) == "Net sales were ₹420.00 last week."
+    done = ev[-1]
+    assert done["message"]["content"] == "Net sales were ₹420.00 last week." and done["message"]["tools_used"] == [
+        "get_sales_summary"
+    ]
+    assert done["usage"]["input_tokens"] == 2700  # both turns metered, as without streaming
+    saved = api.get(f"/copilot/conversations/{done['conversation_id']}")["messages"]
+    assert [m["role"] for m in saved] == ["user", "assistant"] and saved[1]["content"] == done["message"]["content"]
+
+    # a provider that cannot stream answers in one piece; the rule-based assistant too
+    set_provider_override(Scripted(Turn(text="All good.", tool_calls=[], stop_reason="end_turn", usage=Usage(5, 2))))
+    ev = _stream(api, "Anything else?", conversation_id=done["conversation_id"])
+    assert [e["type"] for e in ev] == ["start", "delta", "done"] and ev[1]["text"] == "All good."
+    set_provider_override(None)
+    ev = _stream(api, "sales today")
+    assert ev[-1]["type"] == "done" and ev[-1]["assistant"]["is_ai"] is False and ev[-2]["type"] == "delta"
+
+
+def test_streamed_answers_are_refused_before_they_start(shop, settings, monkeypatch):  # type: ignore[no-untyped-def]
+    api = shop["api"]
+    monkeypatch.setattr(settings, "ai_monthly_token_budget", 1000)
+    set_provider_override(Streaming())
+    assert _stream(api, "sales?", 429)["error"]["code"] == "ai_budget_exceeded"
+    cashier = add_member(api, "cashier")
+    assert _stream(cashier, "sales?", 403)["error"]["code"] == "forbidden"
+
+    from app.copilot.providers.base import ProviderError
+
+    def boom(messages):  # type: ignore[no-untyped-def]
+        raise ProviderError("Cannot reach the AI provider (network).", retryable=True, kind="network")
+
+    monkeypatch.setattr(settings, "ai_monthly_token_budget", 0)
+    set_provider_override(Streaming(boom))
+    ev = _stream(api, "sales?")
+    assert ev[-1]["type"] == "done" and ev[-1]["message"]["error"] == "network"
+
+
+def _sse(*events: dict, named: bool = False) -> str:
+    out = []
+    for e in events:
+        out.append((f"event: {e['type']}\n" if named else "") + "data: " + json.dumps(e) + "\n\n")
+    return "".join(out) + ("" if named else "data: [DONE]\n\n")
+
+
+def _openai_chunks(delta_list, finish, usage):  # type: ignore[no-untyped-def]
+    base = {"id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1, "model": "gpt-test"}
+    rows = [{**base, "choices": [{"index": 0, "delta": d, "finish_reason": None}]} for d in delta_list]
+    rows.append({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
+    rows.append({**base, "choices": [], "usage": usage})
+    return _sse(*rows)
+
+
+def _anthropic_events(blocks, stop):  # type: ignore[no-untyped-def]
+    ev: list[dict] = [
+        {
+            "type": "message_start",
+            "message": {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [],
+                "stop_reason": None,
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": 100,
+                    "output_tokens": 1,
+                    "cache_read_input_tokens": 50,
+                    "cache_creation_input_tokens": 10,
+                },
+            },
+        }
+    ]
+    for i, (start, deltas) in enumerate(blocks):
+        ev.append({"type": "content_block_start", "index": i, "content_block": start})
+        ev += [{"type": "content_block_delta", "index": i, "delta": d} for d in deltas]
+        ev.append({"type": "content_block_stop", "index": i})
+    ev.append(
+        # usage on message_delta is cumulative and complete, as the API sends it
+        {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": _usage_wire("anthropic")}
+    )
+    ev.append({"type": "message_stop"})
+    return _sse(*ev, named=True)
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_streaming_through_the_provider_wire(shop, monkeypatch, provider):  # type: ignore[no-untyped-def]
+    from app.copilot.providers.langchain_provider import LangChainProvider
+
+    if provider == "openai":
+        u = {
+            "prompt_tokens": 160,
+            "completion_tokens": 20,
+            "total_tokens": 180,
+            "prompt_tokens_details": {"cached_tokens": 50},
+        }
+        tool = _openai_chunks(
+            [
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "get_sales_summary", "arguments": ""},
+                        }
+                    ],
+                },
+                {"tool_calls": [{"index": 0, "function": {"arguments": "{}"}}]},
+            ],
+            "tool_calls",
+            u,
+        )
+        text = _openai_chunks([{"role": "assistant", "content": "Net sales "}, {"content": "₹420."}], "stop", u)
+    else:
+        tool = _anthropic_events(
+            [
+                ({"type": "text", "text": ""}, [{"type": "text_delta", "text": "Checking. "}]),
+                (
+                    {"type": "tool_use", "id": "toolu_1", "name": "get_sales_summary", "input": {}},
+                    [{"type": "input_json_delta", "partial_json": "{}"}],
+                ),
+            ],
+            "tool_use",
+        )
+        text = _anthropic_events(
+            [
+                (
+                    {"type": "text", "text": ""},
+                    [{"type": "text_delta", "text": "Net sales "}, {"type": "text_delta", "text": "₹420."}],
+                )
+            ],
+            "end_turn",
+        )
+    wire = Wire(monkeypatch, [("sse", tool), ("sse", text)])
+    set_provider_override(LangChainProvider(lc_settings(provider)))
+    ev = _stream(shop["api"], "How did last week go?")
+    deltas = [e["text"] for e in ev if e["type"] == "delta"]
+    assert deltas[-2:] == ["Net sales ", "₹420."]
+    assert ("tool", "get_sales_summary") in [(e["type"], e.get("name")) for e in ev]
+    done = ev[-1]
+    assert done["type"] == "done" and done["message"]["content"] == "Net sales ₹420."
+    assert done["usage"]["output_tokens"] == 40 and done["usage"]["cache_read_tokens"] == 100  # two streamed calls
+    assert all(r["body"]["stream"] is True for r in wire.requests)
+    if provider == "openai":
+        assert wire.requests[0]["body"]["stream_options"] == {"include_usage": True}
+        assert done["usage"]["input_tokens"] == 220
+        assert json.loads(wire.requests[1]["body"]["messages"][-1]["content"])["current"]["net_sales"] == "420.00"
+    else:
+        assert "reset" in [e["type"] for e in ev]  # "Checking." was said before the lookup
+        assert done["usage"]["input_tokens"] == 200 and done["usage"]["cache_write_tokens"] == 20
+        results = wire.requests[1]["body"]["messages"][-1]["content"][0]
+        assert results["type"] == "tool_result" and results["tool_use_id"] == "toolu_1"
