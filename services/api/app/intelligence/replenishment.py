@@ -16,13 +16,14 @@ import uuid
 from dataclasses import dataclass, field
 from decimal import ROUND_CEILING, Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
 from app.core.money import ZERO, q2, q4
 from app.intelligence import pipeline
 from app.inventory.models import StockLevel
+from app.organisations.models import OrgBudget
 from app.procurement.models import PurchaseOrder, PurchaseOrderItem
 from app.products.models import Product
 from app.recipes import service as recipes
@@ -150,6 +151,23 @@ def open_po_qty(db: Session, store_id: uuid.UUID) -> dict[uuid.UUID, Decimal]:
     return {pid: Decimal(q) for pid, q in rows if q and q > 0}
 
 
+def saved_budget(db: Session, org_id: uuid.UUID, store_id: uuid.UUID, review_days: int) -> tuple[Decimal | None, str | None]:
+    """The owner's saved purchasing budget for one review period: the branch's own budget beats the business-wide one,
+    weekly beats monthly. Scaled to the period (weekly x days/7, monthly x days/30)."""
+    rows = db.scalars(
+        select(OrgBudget).where(
+            OrgBudget.org_id == org_id,
+            OrgBudget.kind.in_(("purchasing_weekly", "purchasing_monthly")),
+            or_(OrgBudget.store_id == store_id, OrgBudget.store_id.is_(None)),
+        )
+    ).all()
+    if not rows:
+        return None, None
+    b = min(rows, key=lambda r: (r.store_id is None, r.kind != "purchasing_weekly"))
+    per = 7 if b.kind == "purchasing_weekly" else 30
+    return q2(Decimal(b.amount) * review_days / per), b.kind
+
+
 def suggest(
     db: Session,
     org_id: uuid.UUID,
@@ -158,8 +176,12 @@ def suggest(
     review_days: int = 7,
     service_level: float = 0.95,
     budget: Decimal | None = None,
+    use_saved_budget: bool = True,
     only_needed: bool = True,
 ) -> dict:
+    budget_source = "given" if budget is not None else None
+    if budget is None and use_saved_budget:
+        budget, budget_source = saved_budget(db, org_id, store_id, review_days)
     z = Z_SERVICE.get(service_level, 1.65)
     fdem, run_id = _forecast_demand(db, org_id, store_id)
     hdem = _history_demand(db, store_id)
@@ -285,6 +307,7 @@ def suggest(
         "service_level": service_level,
         "review_days": review_days,
         "budget": str(budget) if budget is not None else None,
+        "budget_source": budget_source,
         "total_cost": str(q2(sum((s.est_cost or ZERO for s in suggestions if s.budget_status == "within_budget"), ZERO))),
         "items": suggestions,
         "note": None

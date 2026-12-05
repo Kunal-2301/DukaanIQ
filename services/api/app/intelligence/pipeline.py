@@ -332,6 +332,7 @@ def _execute(
             "products_forecast": len(active),
             "event_effects": effects,
             "stockout_days_excluded": int(panel["stockout"].sum()) if "stockout" in panel else 0,
+            "skipped_algorithms": {**(pres.skipped if pres else {}), **rres.skipped},
         }
     for r in rows:
         db.add(

@@ -58,11 +58,12 @@ def update_config(
         TaxConfigurationHistory(org_id=org_id, snapshot=snapshot(cfg), changed_by=user_id, effective_from=cfg.effective_from)
     )
     status_changed = "gst_status" in changes and changes["gst_status"] != cfg.gst_status
+    gstin_changed = "gstin" in changes and changes["gstin"] != cfg.gstin
     for k, v in changes.items():
         setattr(cfg, k, v)
     if cfg.gst_status == "unregistered":
         cfg.gstin = None
-    if status_changed or "gstin" in changes:
+    if status_changed or gstin_changed:
         # Anything the business enters is self-declared until verified by an official check.
         cfg.verification_status = "self_declared"
         cfg.verified_at = None

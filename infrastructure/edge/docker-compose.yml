@@ -66,6 +66,15 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  web:  # POS and back office for the shop's devices: http://<server address>/ (it forwards /api to the api service)
+    image: ${DUKAANIQ_WEB_IMAGE:-dukaaniq-web}:${DUKAANIQ_VERSION:-local}
+    build: { context: ../../apps/web, args: { API_INTERNAL_URL: "http://api:8000" } }
+    <<: *logging
+    restart: unless-stopped
+    ports: ["${EDGE_BIND_ADDRESS:-0.0.0.0}:${EDGE_WEB_PORT:-80}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
   sync-agent:
     <<: [*image, *logging]
     restart: unless-stopped

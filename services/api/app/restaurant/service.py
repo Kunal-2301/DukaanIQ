@@ -80,6 +80,17 @@ def tables_overview(db: Session, store: Store) -> list[dict]:
     return out
 
 
+def open_orders(db: Session, store: Store) -> list[tuple[RestaurantOrder, DiningTable | None]]:
+    """Orders still open at this store (every channel), oldest first, with their table."""
+    rows = db.execute(
+        select(RestaurantOrder, DiningTable)
+        .outerjoin(DiningTable, DiningTable.id == RestaurantOrder.table_id)
+        .where(RestaurantOrder.store_id == store.id, RestaurantOrder.status == "open")
+        .order_by(RestaurantOrder.opened_at)
+    ).all()
+    return [(o, t) for o, t in rows]
+
+
 def get_order(db: Session, store: Store, order_id: uuid.UUID, lock: bool = False) -> RestaurantOrder:
     q = select(RestaurantOrder).where(RestaurantOrder.id == order_id, RestaurantOrder.store_id == store.id)
     o = db.scalar(q.with_for_update() if lock else q)

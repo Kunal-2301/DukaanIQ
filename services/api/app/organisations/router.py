@@ -142,8 +142,21 @@ def delete_event(event_id: uuid.UUID, ctx: OrgManage, db: DB) -> Message:
     return Message(message="Deleted")
 
 
+@router.get("/budgets", response_model=list[s.BudgetOut])
+def list_budgets(ctx: OrgAuth, db: DB) -> list[s.BudgetOut]:
+    """Purchasing budgets (weekly/monthly; used as the default limit of the reorder plan) and investment notes."""
+    return [s.BudgetOut.model_validate(b) for b in service.list_budgets(db, ctx.require_org())]
+
+
 @router.put("/budgets", response_model=Message)
 def set_budget(data: s.BudgetIn, ctx: OrgManage, db: DB) -> Message:
     service.set_budget(db, ctx, data)
     db.commit()
     return Message(message="Saved")
+
+
+@router.delete("/budgets/{budget_id}", response_model=Message)
+def delete_budget(budget_id: uuid.UUID, ctx: OrgManage, db: DB) -> Message:
+    service.delete_budget(db, ctx, budget_id)
+    db.commit()
+    return Message(message="Deleted")

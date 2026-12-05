@@ -13,8 +13,7 @@ end of this page.
 
 ## Development
 
-Requirements: Docker, [uv](https://docs.astral.sh/uv/) (Python 3.13), Node 24 with npm (for the frontend, once it
-exists).
+Requirements: Docker, [uv](https://docs.astral.sh/uv/) (Python 3.13), Node 24 with npm.
 
 ```bash
 cp .env.example .env                                     # development defaults work as they are
@@ -25,10 +24,15 @@ uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --port 8000         # http://localhost:8000/docs
 uv run celery -A app.worker worker -B                    # optional: background jobs (or JOBS_INLINE=true)
 uv run python -m app.scripts.seed_demo --reset           # optional: four demo businesses
+cd ../../apps/web && npm install && npm run dev          # web app on http://localhost:3000
 ```
 
-The whole stack in containers: `docker compose --profile app up -d --build` (API and worker; the `web` service in
-that profile needs the frontend, which is not built yet). Monitoring: `--profile monitoring`.
+The web app forwards `/api` to `API_INTERNAL_URL` (default `http://localhost:8000`). Use `localhost`, not
+`127.0.0.1`, in the browser during development: Next's development server only serves its assets to the host name it
+was started for.
+
+The whole stack in containers: `docker compose --profile app up -d --build` (API, worker and the web app on
+`WEB_PORT`, default 3000). Monitoring: `--profile monitoring`.
 
 ## Cloud
 
@@ -42,7 +46,7 @@ Let's Encrypt notices.
 cd infrastructure/cloud
 cp .env.cloud.example .env          # infrastructure: DOMAIN, ACME_EMAIL, Redis/Postgres passwords, image tag
 cp app.env.example app.env          # application: JWT_SECRET, CORS_ORIGINS, AI keys, S3, Sentry...
-docker compose build                # or set DUKAANIQ_IMAGE / DUKAANIQ_VERSION to a registry image
+docker compose build                # or set DUKAANIQ_IMAGE, DUKAANIQ_WEB_IMAGE, DUKAANIQ_VERSION to registry images
 docker compose run --rm migrate     # explicit step: migrations never run on start
 docker compose up -d                # add --profile bundled-db for Postgres on the VM
 docker compose ps                   # everything healthy
@@ -52,12 +56,13 @@ curl https://$DOMAIN/health/ready
 * **Managed PostgreSQL**: create the app role first (see [DATABASE.md](DATABASE.md#roles)), put the owner URL in
   `DATABASE_ADMIN_URL` and the app role's URL in `DATABASE_URL` (both in `.env`; use `sslmode=require`). Only the
   `migrate` and `ops` containers receive the admin URL.
-* **First platform administrator**: register an account through the API, then
+* **First platform administrator**: register an account on the web app (or through the API), then
   `docker compose exec api python -m app.platform.cli grant you@company.in super_admin`.
 * **Uploaded documents**: set `STORAGE_BACKEND=s3` and the `S3_*` settings in `app.env` for durable storage; the
   default stores them in a Docker volume on the VM (then include it in your backups).
-* Caddy serves `/api/*` and `/health/*` from the API and everything else from the web frontend (once built). It
-  refuses `/metrics` publicly; Prometheus scrapes it on the private network with `METRICS_TOKEN`.
+* Caddy serves `/api/*` and `/health/*` from the API and everything else from the web app (`web`, a Next.js
+  standalone server, non-root). It refuses `/metrics` publicly; Prometheus scrapes it on the private network with
+  `METRICS_TOKEN`.
 * Sizing: `API_WORKERS` about one per vCPU, `WORKER_CONCURRENCY` for forecasting (CPU-bound). Measurements so far
   are from a laptop ([PERFORMANCE.md](PERFORMANCE.md)); size real VMs from your own load.
 
@@ -78,16 +83,20 @@ second disk (USB drive or NAS).
    ```bash
    cd infrastructure/edge
    cp .env.edge.example .env        # passwords, JWT_SECRET, CLOUD_SYNC_URL, EDGE_NODE_ID, EDGE_NODE_SECRET
-   docker compose up -d --build     # Postgres, one-shot migrate, API, sync agent, backup loop
+   docker compose up -d --build     # Postgres, one-shot migrate, API, web app, sync agent, backup loop
    docker compose ps                # all healthy
    ```
 
 3. The agent downloads the business configuration, the members (so staff log in with their usual accounts, even
-   offline) and this store's stock. POS devices connect to `http://<server LAN IP>:8000`.
+   offline) and this store's stock. POS devices open `http://<server LAN IP>/` (the web app on `EDGE_WEB_PORT`,
+   default 80, which forwards `/api` to the local API); install it from the browser for full-screen billing. Give
+   the server a fixed LAN address (a DHCP reservation on the router).
 4. From then on, transactions for that store are recorded on the local server; the cloud refuses them for this store
    (`store_managed_by_edge`) so there is a single writer.
 
-The local server has no Redis or worker: jobs run inline. Organisation settings, roles, members and tax
+The local server has no Redis or worker: jobs run inline. Requests reach the API through the web app, so the API
+sees one client address for the whole shop: the login rate limit (`LOGIN_RATE_LIMIT_PER_MINUTE`) is shared by all of
+the shop's devices rather than counted per device. Organisation settings, roles, members and tax
 configuration are changed in the cloud only (403 `managed_centrally` locally).
 
 `infrastructure/edge/smoke_test.py` checks a packaged local server end to end against a cloud API: bill, take the

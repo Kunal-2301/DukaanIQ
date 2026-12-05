@@ -503,6 +503,7 @@ class ForecastResult:
     importances: dict[str, dict[str, float]]
     warnings: list[str]
     models: dict[str, GlobalModel]
+    skipped: dict[str, str] = field(default_factory=dict)  # optional algorithm -> why it could not run (operator info)
 
 
 def _confidence(wape: float | None, sufficiency: str) -> str:
@@ -544,9 +545,8 @@ def forecast(
         for a in (ml_algorithms if ml_algorithms is not None else ["catboost", "lightgbm", "hist_gradient_boosting"])
         if avail.get(a) is None
     ]
-    for a, why in avail.items():
-        if why and (ml_algorithms is None or a in ml_algorithms):
-            warnings.append(f"{a} skipped: {why}")
+    # an optional library missing on this server is operator information, not a caveat about the forecast itself
+    skipped = {a: why for a, why in avail.items() if why and (ml_algorithms is None or a in ml_algorithms)}
     if sufficiency != "sufficient":
         algos = []
         warnings.append(f"Only {days} days of history: using statistical baselines only (ML needs {MIN_DAYS_ML}+).")
@@ -672,7 +672,7 @@ def forecast(
                     )
                 )
     out = pd.concat(preds, ignore_index=True) if preds else pd.DataFrame()
-    return ForecastResult(sufficiency, days, out, evaluations, selected, decisions, importances, warnings, models)
+    return ForecastResult(sufficiency, days, out, evaluations, selected, decisions, importances, warnings, models, skipped)
 
 
 def hourly_profile(hourly: pd.DataFrame, weeks: int = 8) -> pd.DataFrame:

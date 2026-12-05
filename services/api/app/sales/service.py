@@ -817,6 +817,7 @@ def pos_catalogue(db: Session, store: Store) -> list[s.PosProductOut]:
                 price_includes_tax=p.price_includes_tax,
                 tax_rate_code=p.tax_rate_code,
                 tax_rate_pct=(Decimal(r.rate_pct) + Decimal(r.cess_pct)) if r and cfg.gst_status == "regular" else ZERO,
+                cess_pct=Decimal(r.cess_pct) if r and cfg.gst_status == "regular" else ZERO,
                 barcodes=[b.barcode for b in p.barcodes],
                 is_weighed=p.is_weighed,
                 stock_qty=levels.get(p.id) if p.track_inventory else None,

@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+/* DukaanIQ tokens. One bold accent (marigold) is reserved for the money action at the counter; the khata red appears
+   only as the account-book margin rule and the brand mark. Everything else is ink on paper. */
+@theme {
+  --color-ink: #1e2a44;
+  --color-ink-soft: #33405c;
+  --color-paper: #ffffff;
+  --color-canvas: #f1f3f6;
+  --color-sunk: #e7eaf0;
+  --color-rule: #d9dee6;
+  --color-muted: #5b667a;
+  --color-marigold: #f4a300;
+  --color-marigold-deep: #d98f00;
+  --color-marigold-wash: #fff4dc;
+  --color-khata: #b3261e;
+  --color-khata-wash: #fbeceb;
+  --color-leaf: #17805a;
+  --color-leaf-wash: #e6f3ee;
+  --color-amber: #b45309;
+  --color-amber-wash: #fdf1e4;
+
+  --font-sans: var(--font-anek-latin), var(--font-anek-devanagari), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-ctl: 6px;
+  --radius-panel: 10px;
+
+  --text-figure: 2rem;
+  --text-figure--line-height: 1.05;
+}
+
+@layer base {
+  html {
+    color: var(--color-ink);
+    background: var(--color-canvas);
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  :lang(hi) body {
+    line-height: 1.6;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-marigold-wash);
+  }
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+  }
+}
+
+@layer utilities {
+  /* Condensed, heavy figures and headings: the same family as the body, narrowed. */
+  .font-figure {
+    font-stretch: 80%;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: -0.01em;
+  }
+  .font-heading {
+    font-stretch: 85%;
+    font-weight: 650;
+    letter-spacing: -0.005em;
+  }
+  .tnum {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  /* The khata (account book) margin: a red double rule down the left of a ruled page. */
+  .khata-margin {
+    background-image:
+      linear-gradient(to right, transparent 0, transparent 22px, var(--color-khata) 22px, var(--color-khata) 23px,
+        transparent 23px, transparent 26px, var(--color-khata) 26px, var(--color-khata) 27px, transparent 27px);
+  }
+  .khata-lines {
+    background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 43px, var(--color-rule) 43px,
+        var(--color-rule) 44px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: white;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

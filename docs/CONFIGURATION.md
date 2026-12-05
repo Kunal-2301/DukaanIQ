@@ -129,3 +129,17 @@ Details in [COMMERCIAL_AND_COMPLIANCE.md](COMMERCIAL_AND_COMPLIANCE.md).
 | `FORWARDED_ALLOW_IPS` | uvicorn | Proxies whose `X-Forwarded-For` is trusted. Defaults to `127.0.0.1`. The cloud compose sets `*` because the API is reachable only through Caddy on a private network. Never set `*` where clients can reach the API directly. |
 | `APP_DB_USER` | migrations | Name of the app role that migrations grant table access to (default `dukaaniq_app`). |
 | `PERF_BILLS` | `pytest -m perf` | Number of bills in the sync throughput test. |
+
+## Web app (`apps/web`)
+
+The web app has no secrets and no runtime settings of its own: the browser calls the API on the same origin.
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `API_INTERNAL_URL` | `next dev`, `next build` (Docker build argument) | Where Next forwards `/api` and `/health`. Default `http://localhost:8000`; the images are built with `http://api:8000`. A standalone build freezes it, so rebuild the image to change it. In the cloud Caddy routes `/api` itself and this is unused. |
+| `PORT`, `HOSTNAME` | web container | Address the Next server listens on (`3000`, `0.0.0.0` in the image). |
+| `WEB_PORT` | root `docker-compose.yml` (`app` profile) | Host port for the web app (default 3000). |
+| `EDGE_WEB_PORT` | `infrastructure/edge` | Port the shop's devices open on the local server (default 80). |
+| `DUKAANIQ_WEB_IMAGE` | cloud and edge compose | Web image name; the tag is `DUKAANIQ_VERSION`, the same as the API's. |
+| `E2E_BASE_URL` | Playwright | Address of the web app under test (default `http://localhost:3000`). |
+| `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` | Playwright `admin.spec.ts` | A platform super admin account; the admin test is skipped without it. |

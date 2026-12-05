@@ -52,6 +52,12 @@ jobs:
           target: ml
           push: true
           tags: ghcr.io/${{ github.repository_owner }}/dukaaniq-api:${{ steps.meta.outputs.tag }}-ml
+      - uses: docker/build-push-action@v6
+        with:
+          context: apps/web
+          build-args: API_INTERNAL_URL=http://api:8000
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/dukaaniq-web:${{ steps.meta.outputs.tag }}
 
   deploy:
     needs: build
@@ -60,6 +66,7 @@ jobs:
     env:
       TAG: ${{ needs.build.outputs.tag }}
       IMAGE: ghcr.io/${{ github.repository_owner }}/dukaaniq-api
+      WEB_IMAGE: ghcr.io/${{ github.repository_owner }}/dukaaniq-web
       MIGRATE: ${{ inputs.run_migrations }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/dukaaniq' }}
     steps:
@@ -71,11 +78,11 @@ jobs:
       - name: Deploy
         run: |
           ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
-            "IMAGE='$IMAGE' TAG='$TAG' MIGRATE='$MIGRATE' DEPLOY_PATH='$DEPLOY_PATH' bash -s" <<'REMOTE'
+            "IMAGE='$IMAGE' WEB_IMAGE='$WEB_IMAGE' TAG='$TAG' MIGRATE='$MIGRATE' DEPLOY_PATH='$DEPLOY_PATH' bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$DEPLOY_PATH/infrastructure/cloud"
-          export DUKAANIQ_IMAGE="$IMAGE" DUKAANIQ_VERSION="$TAG"
-          docker compose pull api worker beat
+          export DUKAANIQ_IMAGE="$IMAGE" DUKAANIQ_WEB_IMAGE="$WEB_IMAGE" DUKAANIQ_VERSION="$TAG"
+          docker compose pull api worker beat web
           docker compose run --rm ops backup.sh
           if [ "$MIGRATE" = "true" ]; then docker compose run --rm migrate; fi
           docker compose up -d --no-build

@@ -5,13 +5,14 @@ outlets, kirana stores, restaurants, retail): billing, stock, purchasing and acc
 forecasts, recommendations and an AI assistant that work from the business's own data. It runs as a multi-tenant
 cloud service, optionally with a local server in each shop that keeps billing when the internet is down.
 
-> **Status**: the backend (API, database, intelligence engine, AI assistant, sync, deployment) is implemented and
-> tested. The web frontend (owner dashboard, POS, admin) is not built yet. Details:
+> **Status**: the backend (API, database, intelligence engine, AI assistant, sync, deployment) and the web app
+> (owner dashboard and back office, installable POS with an offline queue, platform admin; English and Hindi) are
+> implemented and tested. CI and deployment workflows have not run on GitHub yet. Details:
 > [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
 ## Quick start (development)
 
-Requirements: Docker, [uv](https://docs.astral.sh/uv/).
+Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node 24 with npm.
 
 ```bash
 cp .env.example .env
@@ -21,6 +22,10 @@ uv sync
 uv run alembic upgrade head
 uv run python -m app.scripts.seed_demo --reset      # four synthetic demo businesses (about 15 minutes)
 uv run uvicorn app.main:app --reload --port 8000     # API docs: http://localhost:8000/docs
+
+cd apps/web                                          # in a second terminal
+npm install
+npm run dev                                          # http://localhost:3000 (forwards /api to localhost:8000)
 ```
 
 The seed prints the demo logins (`demo.momos@example.com`, `demo.kirana@example.com`, `demo.swaad@example.com`,
@@ -38,24 +43,37 @@ uv run pytest -q                                     # needs the compose Postgre
 uv run pytest -q -m perf                             # performance checks (excluded by default)
 uv run ruff check . && uv run ruff format --check . && uv run mypy app
 uv run python -m app.scripts.gen_docs --check        # generated docs match the code
+
+cd apps/web
+npm run lint && npm run typecheck && npm test        # unit tests: POS arithmetic, offline queue, API client, i18n
+npx playwright install chromium                      # once
+npx playwright test                                  # acceptance tests in a browser; needs the API and web running
 ```
+
+The acceptance tests create their own businesses. `demo-owner` also needs the demo data, and `admin` needs a platform
+account (`E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD`); it is skipped without one. `offline` (billing that starts with no
+internet) needs a production build (`npx next build && npx next start`), because the service worker is not
+registered by `npm run dev`; it is skipped otherwise.
 
 The suite covers business rules against hand-calculated figures, tenant isolation (row-level security and a
 cross-tenant sweep of every route), security, sync between two real databases including a real disconnection, the
 intelligence engine on labelled synthetic data, the AI integrations against recorded provider responses, the demo
-seed and the docs.
+seed and the docs. The web tests check the POS's offline bill arithmetic against cases computed by the server's own
+tax code, the offline queue, and every interface key in both languages; the browser tests bill online and offline
+(the offline bill arrives once), return and void, run a purchase from order to supplier bill, a table order through
+the kitchen, staff setup, and the platform admin.
 
 ## Repository
 
 | Path | Contents |
 |---|---|
+| `apps/web/` | Next.js web app: owner dashboard and back office, POS (installable, offline queue), platform admin |
 | `services/api/` | FastAPI backend (`app/`, one folder per domain), Alembic migrations, tests, Celery worker, sync agent, scripts |
 | `infrastructure/cloud/` | Cloud deployment: Caddy, API, workers, Redis, Postgres (optional), monitoring |
 | `infrastructure/edge/` | Local business server package and upgrade script |
 | `infrastructure/monitoring/` | Prometheus rules (unit-tested), Grafana dashboard |
 | `infrastructure/scripts/` | Backup, restore and recovery drill |
 | `docs/` | Documentation (below) |
-| `apps/web/` | Web frontend (planned) |
 
 ## Documentation
 
@@ -73,6 +91,5 @@ seed and the docs.
 | [Security](docs/SECURITY.md) | Authentication, isolation, input handling, secrets, checklist |
 | [Compliance](docs/COMPLIANCE.md) · [commercial](docs/COMMERCIAL_AND_COMPLIANCE.md) | GST, FSSAI, records, personal data; plans, licences, Compliance Centre |
 | [Performance](docs/PERFORMANCE.md) | Measured latencies and throughput |
+| [User guide](docs/USER_GUIDE.md) | Using DukaanIQ: billing, the back office, figures and suggestions, settings, platform admin |
 | [Implementation status](docs/IMPLEMENTATION_STATUS.md) | What is done, tested, partial or missing |
-
-A user guide comes with the frontend.

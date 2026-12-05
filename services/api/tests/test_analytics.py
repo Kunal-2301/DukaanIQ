@@ -32,7 +32,7 @@ import pytest
 from openpyxl import load_workbook
 
 from tests.conftest import Api, add_member, make_business
-from tests.helpers import product, sell
+from tests.helpers import product, sell, sell_cash
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -265,3 +265,26 @@ def test_csv_formula_injection_is_neutralised():
     ).decode("utf-8-sig")
     row = list(csv.reader(io.StringIO(out)))[1]
     assert row == ['\'=HYPERLINK("http://x")', "-5.00"]
+
+
+def test_overview_compares_a_running_day_with_the_same_hours(client):
+    """While today is running, it is compared with the same hours of last week's day, not the whole day."""
+    api = make_business(client, "retail", gst_status="unregistered")
+    item = product(api, "Cap", "100", track_inventory=False)
+    now = dt.datetime.now(IST)
+    week_ago = now - dt.timedelta(days=7)
+    early, late = week_ago - dt.timedelta(minutes=30), week_ago + dt.timedelta(minutes=30)
+    if early.date() != week_ago.date() or late.date() != week_ago.date():
+        pytest.skip("too close to midnight to place a bill on either side of this time of day")
+    for t in (early, late):
+        sell_cash(api, [{"product_id": item["id"], "qty": "1"}], "100.00", sold_at=t.isoformat(), origin="device_offline")
+    ov = api.get("/analytics/overview")
+    assert ov["compared_until"] is not None
+    assert ov["same_day_last_week"]["bills"] == 1  # the later bill is after this time of day
+    assert ov["previous_7_days"]["bills"] == 1
+    assert any("like for like" in d for d in ov["disclosures"])
+    # a finished day compares whole days
+    past = api.get(f"/analytics/overview?on={(now - dt.timedelta(days=1)).date()}")
+    assert past["compared_until"] is None
+    whole = api.get(f"/analytics/pnl?start={week_ago.date()}&end={week_ago.date()}&compare=false")
+    assert whole["bills"] == 2

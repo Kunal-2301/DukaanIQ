@@ -60,7 +60,13 @@ def overview(db: Session) -> dict[str, Any]:
             select(Organisation.status, func.count()).where(Organisation.is_demo.is_(False)).group_by(Organisation.status)
         ).all()
     )
-    by_type = dict(db.execute(select(Organisation.business_type, func.count()).group_by(Organisation.business_type)).all())
+    by_type = dict(
+        db.execute(
+            select(Organisation.business_type, func.count())
+            .where(Organisation.is_demo.is_(False))
+            .group_by(Organisation.business_type)
+        ).all()
+    )
     subs = list(db.scalars(select(Subscription)))
     plans = {p.id: p for p in db.scalars(select(SubscriptionPlan))}
     states: dict[str, int] = {}
@@ -72,7 +78,7 @@ def overview(db: Session) -> dict[str, Any]:
         code = (s.plan_snapshot or {}).get("code", "?")
         by_plan[code] = by_plan.get(code, 0) + 1
         p = plans.get(s.plan_id)
-        if p and st in ("active", "past_due"):
+        if p and st in ("active", "past_due") and s.status != "cancelled" and not s.cancel_at_period_end:  # will renew
             if s.billing_cycle == "yearly" and p.yearly_price is not None:
                 mrr += p.yearly_price / 12
             elif p.monthly_price is not None:
@@ -110,7 +116,7 @@ def overview(db: Session) -> dict[str, Any]:
             "by_state": states,
             "by_plan": by_plan,
             "estimated_mrr_inr": str(mrr.quantize(Decimal("0.01"))),
-            "mrr_basis": "list prices of active/past-due subscriptions; payments are not integrated",
+            "mrr_basis": "list prices of active/past-due subscriptions that will renew; payments are not integrated",
         },
         "licences": {
             "active": db.scalar(select(func.count()).select_from(SoftwareLicence).where(SoftwareLicence.status == "active"))
@@ -550,6 +556,10 @@ def request_dict(r: SupportRequest, org_name: str | None = None) -> dict[str, An
     }
 
 
+def org_name(db: Session, org_id: uuid.UUID) -> str | None:
+    return db.scalar(select(Organisation.name).where(Organisation.id == org_id))
+
+
 def messages(db: Session, request_id: uuid.UUID) -> list[dict[str, Any]]:
     names = {}
     out = []
@@ -623,6 +633,8 @@ def update_request(db: Session, ctx: AuthContext, r: SupportRequest, changes: di
         setattr(r, k, v)
     if changes.get("status") in ("resolved", "closed") and r.resolved_at is None:
         r.resolved_at = utcnow()
+    elif changes.get("status") in ("open", "in_progress", "waiting_on_customer"):
+        r.resolved_at = None  # reopened
     audit.record(
         db,
         "platform.support_updated",
@@ -650,23 +662,26 @@ def list_requests(
 
 
 def platform_audit(db: Session, limit: int = 200) -> list[dict[str, Any]]:
-    rows = db.scalars(
-        select(AuditLog)
+    rows = db.execute(
+        select(AuditLog, User.full_name, User.email)
+        .outerjoin(User, User.id == AuditLog.actor_user_id)
         .where(or_(AuditLog.action.like("platform.%"), AuditLog.action.like("licence.%")))
         .order_by(AuditLog.created_at.desc())
         .limit(limit)
-    )
+    ).all()
     return [
         {
             "action": a.action,
             "org_id": str(a.org_id) if a.org_id else None,
             "actor_user_id": str(a.actor_user_id) if a.actor_user_id else None,
+            "actor_name": name,
+            "actor_email": email,
             "entity_type": a.entity_type,
             "entity_id": a.entity_id,
             "data": a.data,
             "created_at": a.created_at.isoformat(),
         }
-        for a in rows
+        for a, name, email in rows
     ]
 
 

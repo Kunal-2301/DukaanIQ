@@ -52,7 +52,13 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
       - caddyconfig:/config
-    depends_on: [api]
+    depends_on: [api, web]
+    restart: unless-stopped
+    logging: *logging
+
+  web:  # owner dashboard, POS and admin; Caddy sends /api and /health to the api service directly
+    image: ${DUKAANIQ_WEB_IMAGE:-dukaaniq-web}:${DUKAANIQ_VERSION:-local}
+    build: { context: ../../apps/web, args: { API_INTERNAL_URL: "http://api:8000" } }
     restart: unless-stopped
     logging: *logging
 

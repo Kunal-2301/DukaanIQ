@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import EmailStr, Field, model_validator
 
@@ -43,20 +44,33 @@ class OrgCreateIn(Schema):
 
 class OrgUpdateIn(Schema):
     name: str | None = Field(default=None, min_length=2, max_length=200)
-    legal_name: str | None = None
-    business_category: str | None = None
-    address_line: str | None = None
-    city: str | None = None
-    state: str | None = None
+    legal_name: str | None = Field(default=None, max_length=200)
+    business_category: str | None = Field(default=None, max_length=100)
+    address_line: str | None = Field(default=None, max_length=500)
+    city: str | None = Field(default=None, max_length=100)
+    state: str | None = Field(default=None, max_length=100)
     state_code: str | None = Field(default=None, pattern=r"^\d{2}$")
     pincode: str | None = Field(default=None, pattern=r"^[1-9]\d{5}$")
-    phone: str | None = None
+    phone: str | None = Field(default=None, pattern=r"^\+?[0-9]{10,13}$")
     email: EmailStr | None = None
     timezone: str | None = None
-    locale: str | None = None
+    locale: str | None = Field(default=None, pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
+    financial_year_start_month: int | None = Field(default=None, ge=1, le=12)
     operating_hours: dict[str, Any] | None = None
     planning_info: dict[str, Any] | None = None
     data_consent: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def required_stay_set(self) -> OrgUpdateIn:
+        for k in ("name", "timezone", "locale", "financial_year_start_month"):
+            if k in self.model_fields_set and getattr(self, k) is None:
+                raise ValueError(f"{k} cannot be cleared")
+        if self.timezone is not None:
+            try:
+                ZoneInfo(self.timezone)
+            except (ZoneInfoNotFoundError, ValueError):
+                raise ValueError(f"Unknown timezone: {self.timezone}") from None
+        return self
 
 
 class OrgOut(Schema):
@@ -109,15 +123,22 @@ class StoreIn(Schema):
 
 
 class StoreUpdateIn(Schema):
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=2, max_length=200)
     address_line: str | None = None
     city: str | None = None
     state: str | None = None
     state_code: str | None = Field(default=None, pattern=r"^\d{2}$")
-    pincode: str | None = None
+    pincode: str | None = Field(default=None, pattern=r"^[1-9]\d{5}$")
     phone: str | None = None
-    bill_prefix: str | None = None
+    bill_prefix: str | None = Field(default=None, max_length=10, pattern=r"^[A-Za-z0-9-]+$")
     is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def required_stay_set(self) -> StoreUpdateIn:
+        for k in ("name", "bill_prefix", "is_active"):
+            if k in self.model_fields_set and getattr(self, k) is None:
+                raise ValueError(f"{k} cannot be cleared")
+        return self
 
 
 class StoreOut(Schema):
@@ -237,6 +258,15 @@ class BudgetIn(Schema):
     amount: DecimalStr = Field(ge=0)
     store_id: uuid.UUID | None = None
     notes: str | None = None
+
+
+class BudgetOut(Schema):
+    id: uuid.UUID
+    kind: str
+    amount: DecimalStr
+    store_id: uuid.UUID | None
+    notes: str | None
+    updated_at: dt.datetime
 
 
 class VerticalOut(Schema):

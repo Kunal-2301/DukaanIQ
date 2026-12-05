@@ -42,13 +42,19 @@ DISCLOSURES = [
 
 
 class Window:
-    def __init__(self, start: dt.date, end: dt.date, tz: str):
+    """Calendar days start..end in the business's timezone. `until` cuts the last day off at a local time of day, so a
+    day still in progress can be compared with the same hours of an earlier day."""
+
+    def __init__(self, start: dt.date, end: dt.date, tz: str, until: dt.time | None = None):
         if end < start:
             raise ValueError("end before start")
         self.start, self.end, self.tz = start, end, tz
         z = ZoneInfo(tz)
         self.start_ts = dt.datetime.combine(start, dt.time.min, z)
-        self.end_ts = dt.datetime.combine(end + dt.timedelta(days=1), dt.time.min, z)
+        if until is None:
+            self.end_ts = dt.datetime.combine(end + dt.timedelta(days=1), dt.time.min, z)
+        else:
+            self.end_ts = dt.datetime.combine(end, until, z)
 
     @property
     def days(self) -> int:
@@ -184,17 +190,32 @@ def _delta(cur: str, prev: str) -> str | None:
 def overview(
     db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, tz: str, today: dt.date | None = None
 ) -> dict:
-    today = today or dt.datetime.now(ZoneInfo(tz)).date()
+    now = dt.datetime.now(ZoneInfo(tz))
+    today = today or now.date()
+    # While today is still running, its figures cover only the hours so far: compare them with the same hours of the
+    # earlier periods, not with whole days (a morning would otherwise always look like a collapse).
+    cut = now.time().replace(microsecond=0) if today == now.date() else None
     day = pnl(db, org_id, store_ids, Window(today, today, tz))
-    same_day_last_week = pnl(db, org_id, store_ids, Window(today - dt.timedelta(days=7), today - dt.timedelta(days=7), tz))
+    same_day_last_week = pnl(
+        db, org_id, store_ids, Window(today - dt.timedelta(days=7), today - dt.timedelta(days=7), tz, until=cut)
+    )
     yesterday = pnl(db, org_id, store_ids, Window(today - dt.timedelta(days=1), today - dt.timedelta(days=1), tz))
     week = pnl(db, org_id, store_ids, Window(today - dt.timedelta(days=6), today, tz))
-    prev_week = pnl(db, org_id, store_ids, Window(today - dt.timedelta(days=13), today - dt.timedelta(days=7), tz))
+    prev_week = pnl(
+        db, org_id, store_ids, Window(today - dt.timedelta(days=13), today - dt.timedelta(days=7), tz, until=cut)
+    )
     mtd_start = today.replace(day=1)
     mtd = pnl(db, org_id, store_ids, Window(mtd_start, today, tz))
     lm_end = mtd_start - dt.timedelta(days=1)
     lm_start = lm_end.replace(day=1)
-    lm_same = pnl(db, org_id, store_ids, Window(lm_start, min(lm_start + dt.timedelta(days=today.day - 1), lm_end), tz))
+    lm_same_end = lm_start + dt.timedelta(days=today.day - 1)
+    lm_same = pnl(
+        db,
+        org_id,
+        store_ids,
+        # a shorter previous month (31 March vs February) ends at its last whole day
+        Window(lm_start, min(lm_same_end, lm_end), tz, until=cut if lm_same_end <= lm_end else None),
+    )
 
     def pick(p: dict) -> dict:
         return {
@@ -214,6 +235,7 @@ def overview(
 
     return {
         "date": today.isoformat(),
+        "compared_until": cut.strftime("%H:%M") if cut else None,
         "today": pick(day),
         "yesterday": pick(yesterday),
         "same_day_last_week": pick(same_day_last_week),
@@ -226,7 +248,15 @@ def overview(
         "month_on_month_pct": _delta(mtd["net_sales"], lm_same["net_sales"]),
         "estimated_operating_profit_note": "Today's operating profit spreads monthly fixed costs (rent, salaries) "
         "evenly per day, so it is an estimate.",
-        "disclosures": DISCLOSURES,
+        "disclosures": DISCLOSURES
+        + (
+            [
+                f"Today is still running: same day last week, the previous 7 days and last month count bills up to "
+                f"{cut:%H:%M} on their last day, so the comparisons are like for like."
+            ]
+            if cut
+            else []
+        ),
     }
 
 

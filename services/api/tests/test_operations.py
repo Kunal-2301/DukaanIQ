@@ -283,6 +283,10 @@ def test_scenario3_restaurant_tables_kot_bill(client):
     api.post(f"/restaurant/orders/{order['id']}/kot", expected=201)
     tables = api.get("/restaurant/tables")
     assert tables[0]["status"] == "occupied" and tables[0]["running_total"] == "660.00"
+    takeaway = api.post("/restaurant/orders", {"channel": "takeaway"}, expected=201)
+    listed = {o["id"]: o for o in api.get("/restaurant/orders")}
+    assert listed[order["id"]]["table"] == "T1" and listed[order["id"]]["running_total"] == "660.00"
+    assert listed[takeaway["id"]]["channel"] == "takeaway" and listed[takeaway["id"]]["table"] is None
 
     bill = api.post(
         f"/restaurant/orders/{order['id']}/bill",
@@ -297,6 +301,7 @@ def test_scenario3_restaurant_tables_kot_bill(client):
     assert again["id"] == bill["id"]
     assert stock_of(api, rice["id"]) == "9.7000" and stock_of(api, paneer["id"]) == "4.8000"
     assert api.get("/restaurant/tables")[0]["status"] == "free"
+    assert [o["id"] for o in api.get("/restaurant/orders")] == [takeaway["id"]]
 
 
 # ------------------------------------------------------------------ Scenario 4: retail variants + return

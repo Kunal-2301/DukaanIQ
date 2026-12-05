@@ -196,6 +196,14 @@ def create_store(db: Session, ctx: AuthContext, data: s.StoreIn) -> Store:
 
 def update_store(db: Session, ctx: AuthContext, store_id: uuid.UUID, data: s.StoreUpdateIn) -> Store:
     st = get_store(db, ctx.require_org(), store_id)
+    if data.is_active and not st.is_active:
+        from app.commercial import entitlements
+
+        current = (
+            db.scalar(select(func.count()).select_from(Store).where(Store.org_id == st.org_id, Store.is_active.is_(True)))
+            or 0
+        )
+        entitlements.check_limit(db, st.org_id, "branches", current)
     for k, v in data.model_dump(exclude_unset=True).items():
         setattr(st, k, v)
     audit.record(db, "store.updated", ctx=ctx, store_id=st.id, entity_type="store", entity_id=st.id)
@@ -315,6 +323,18 @@ def update_member(db: Session, ctx: AuthContext, member_id: uuid.UUID, data: s.M
             get_store(db, org_id, sid)
         m.store_ids = [str(x) for x in data.store_ids]
     if data.status:
+        if data.status == "active" and m.status != "active":
+            from app.commercial import entitlements
+
+            active = (
+                db.scalar(
+                    select(func.count())
+                    .select_from(Membership)
+                    .where(Membership.org_id == m.org_id, Membership.status == "active")
+                )
+                or 0
+            )
+            entitlements.check_limit(db, m.org_id, "employees", active)
         m.status = data.status
     db.flush()
     db.refresh(m)
@@ -418,6 +438,27 @@ def delete_event(db: Session, ctx: AuthContext, event_id: uuid.UUID) -> None:
     db.delete(ev)
 
 
+def list_budgets(db: Session, org_id: uuid.UUID) -> list[OrgBudget]:
+    return list(
+        db.scalars(select(OrgBudget).where(OrgBudget.org_id == org_id).order_by(OrgBudget.kind, OrgBudget.created_at))
+    )
+
+
+def delete_budget(db: Session, ctx: AuthContext, budget_id: uuid.UUID) -> None:
+    b = db.get(OrgBudget, budget_id)
+    if not b or b.org_id != ctx.require_org():
+        raise NotFound("Budget not found")
+    audit.record(
+        db,
+        "budget.deleted",
+        ctx=ctx,
+        entity_type="org_budget",
+        entity_id=b.id,
+        data={"kind": b.kind, "amount": str(b.amount)},
+    )
+    db.delete(b)
+
+
 def set_budget(db: Session, ctx: AuthContext, data: s.BudgetIn) -> OrgBudget:
     org_id = ctx.require_org()
     b = db.scalar(
@@ -433,4 +474,7 @@ def set_budget(db: Session, ctx: AuthContext, data: s.BudgetIn) -> OrgBudget:
     else:
         b.amount, b.notes = data.amount, data.notes
     db.flush()
+    audit.record(
+        db, "budget.set", ctx=ctx, entity_type="org_budget", entity_id=b.id, data={"kind": b.kind, "amount": str(b.amount)}
+    )
     return b

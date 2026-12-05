@@ -85,7 +85,8 @@ or delivery-platform integrations.
 
 ## First-release acceptance
 
-From `PROMPT.md` §30. Current state (backend complete; frontend not built): every operational, multi-industry,
-hybrid, intelligence, GenAI and production requirement is implemented and tested in the backend, except where
-[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) says otherwise. The user-facing parts (screens, the installable
-POS with its own offline queue) come with the frontend.
+From `PROMPT.md` §30. Current state: every operational, multi-industry, hybrid, intelligence, GenAI and production
+requirement is implemented and tested in the backend, and the web app (owner dashboard and back office, the
+installable POS with its own offline queue, platform admin, English and Hindi) is built and covered by unit and
+browser tests, except where [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) says otherwise. How to use it:
+[USER_GUIDE.md](USER_GUIDE.md).

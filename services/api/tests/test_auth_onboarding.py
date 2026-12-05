@@ -111,3 +111,34 @@ def test_platform_admin_role_does_not_grant_tenant_access(client, kirana: Api, a
         c.execute(text("UPDATE users SET platform_role='super_admin' WHERE email=:e"), {"e": email})
     r = client.get("/api/v1/orgs/current", headers={"Authorization": f"Bearer {token}", "X-Org-Id": kirana.org_id})
     assert r.status_code == 403
+
+
+def test_business_profile_updates_are_validated(kirana: Api):
+    org = kirana.patch("/orgs/current", {"city": "Pune", "timezone": "Asia/Kolkata", "financial_year_start_month": 1})
+    assert org["city"] == "Pune" and org["financial_year_start_month"] == 1
+    for bad in ({"timezone": "Mars/Base"}, {"name": None}, {"financial_year_start_month": 13}, {"phone": "12"}):
+        kirana.patch("/orgs/current", bad, expected=422)
+    store = kirana.get("/stores")[0]
+    kirana.patch(f"/stores/{store['id']}", {"name": None}, expected=422)
+    kirana.patch(f"/stores/{store['id']}", {"pincode": "000000"}, expected=422)
+
+
+def test_change_password_and_profile(client, kirana: Api):
+    cashier = add_member(kirana, "cashier")
+    me = cashier.get("/auth/me")["user"]
+    other = Api(
+        client,
+        client.post("/api/v1/auth/login", json={"email": me["email"], "password": "TempPassw0rd!"}).json()["access_token"],
+    )
+    body = {"current_password": "wrong-one-1", "new_password": "N3w-Passw0rd"}
+    assert cashier.post("/auth/change-password", body, expected=422)["error"]["code"] == "wrong_password"
+    cashier.post("/auth/change-password", {**body, "new_password": "short"}, expected=422)
+    r = cashier.post("/auth/change-password", {**body, "current_password": "TempPassw0rd!"})
+    assert "1 other session" in r["message"]
+    other.get("/auth/me", expected=401)  # the other device was signed out
+    cashier.get("/auth/me")  # this one stays signed in
+    assert client.post("/api/v1/auth/login", json={"email": me["email"], "password": "TempPassw0rd!"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": me["email"], "password": "N3w-Passw0rd"}).status_code == 200
+    user = cashier.patch("/auth/me", {"full_name": "Asha (counter)", "preferred_language": "hi"})
+    assert user["full_name"] == "Asha (counter)" and user["preferred_language"] == "hi"
+    cashier.patch("/auth/me", {"full_name": None}, expected=422)

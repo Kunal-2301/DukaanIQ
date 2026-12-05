@@ -19,17 +19,35 @@ from app.suppliers.models import SupplierPrice
 log = logging.getLogger(__name__)
 
 
+def _names(group: list) -> str:
+    more = f" and {len(group) - 4} more" if len(group) > 4 else ""
+    return ", ".join(i.name for i in group[:4]) + more
+
+
 def reorder_recs(db: Session, org: Organisation, store: Store) -> list[dict]:
     res = replenishment.suggest(db, org.id, store.id)
     by_supplier: dict = {}
+    deferred = 0
     for s in res["items"]:
         if s.urgency == "ok" or s.supplier_id is None:
+            continue
+        if s.budget_status != "within_budget":
+            deferred += 1
             continue
         by_supplier.setdefault((s.supplier_id, s.supplier_name), []).append(s)
     out = []
     for (sid, sname), items in by_supplier.items():
         cost = sum((i.est_cost or ZERO for i in items), ZERO)
         now = [i for i in items if i.urgency == "order_now"]
+        soon = [i for i in items if i.urgency == "order_soon"]
+
+        reasons = []
+        if now:
+            reasons.append(f"{len(now)} item(s) will run out within the supplier lead time: {_names(now)}.")
+        if soon:
+            reasons.append(f"{len(soon)} item(s) will run out within 3 days after it: {_names(soon)}.")
+        if deferred:
+            reasons.append(f"{deferred} more item(s) across suppliers wait for the purchasing budget (₹{res['budget']}).")
         lines = [
             {
                 "product_id": str(i.product_id),
@@ -51,10 +69,8 @@ def reorder_recs(db: Session, org: Organisation, store: Store) -> list[dict]:
                 "entity_type": "supplier",
                 "entity_id": sid,
                 "title": f"Order {len(items)} item(s) from {sname} (≈₹{q2(cost)})",
-                "explanation": (
-                    f"{len(now)} item(s) will run out within the supplier lead time"
-                    + (f": {', '.join(i.name for i in now[:4])}" if now else "")
-                    + ". Quantities cover lead time + 7 days plus safety stock, minus stock on hand and on order."
+                "explanation": " ".join(
+                    [*reasons, "Quantities cover lead time + 7 days plus safety stock, minus stock on hand and on order."]
                 ),
                 "evidence": {"lines": lines, "forecast_run_id": res["forecast_run_id"]},
                 "assumptions": ["Supplier lead times and prices are as last recorded."],

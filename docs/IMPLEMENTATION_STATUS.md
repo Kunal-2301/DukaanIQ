@@ -151,7 +151,8 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   attempts, heartbeat; `/sync/local-status`, `/sync/nodes` health, `/sync/conflicts` + resolve; Prometheus metrics
 - ✅ Tests with two real Postgres databases, incl. a **real disconnect/reconnect** (cloud as a uvicorn process stopped
   and restarted mid-business): offline bills arrive exactly once, stock and credit balances match
-- 🟡 Offline POS *device* queue (PWA, if the LAN/local server is unreachable) is frontend work, not built yet
+- ✅ Offline POS *device* queue (when neither the local server nor the cloud is reachable): IndexedDB catalogue +
+  outbox in the web app, provisional `…/OFF/<device>/<n>` numbers kept by the server; see Frontend
 - 🟡 Known limits (see SYNC_DESIGN.md): inter-branch transfers between two edge stores, cloud-only expenses/invoices
   not visible in local reports, cross-branch customer aggregates eventually consistent, edge restore from an old
   backup needs re-bootstrap, edge compose/packaging in Phase 9
@@ -181,7 +182,7 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   views only; all writes audited. CLI to grant roles
 - ✅ Support requests: business ↔ platform conversation (append-only messages), statuses, tenant-isolated
 - 🟡 No payment gateway (admin records payments); reminders are in-app only (no SMS/WhatsApp/email); FSSAI numbers are
-  format-checked, not looked up on FoSCoS (no official API integrated); admin UI is part of the frontend (pending)
+  format-checked, not looked up on FoSCoS (no official API integrated); admin UI: see Frontend
 ## Phase 9 — Hardening ✅ (CI/deploy workflows not yet run on GitHub)
 - ✅ API image (`services/api/Dockerfile`): multi-stage, non-root (uid 10001), `runtime` and `ml` targets, health
   check; mypy clean (138 files) incl. `possibly-undefined`; fixed: sentry-sdk 3 startup crash with SENTRY_DSN,
@@ -226,7 +227,7 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   pip-audit, both images (non-root + import check), promtool rule tests, Caddyfile, compose files from the example
   env files, shellcheck. Validated with actionlint and every step's commands run locally; **never run on GitHub**
   (nothing is pushed). `deploy.yml`: manual, approval-gated (GitHub environment), GHCR images, SSH: backup ->
-  migrate -> restart -> health check. Not exercised against a server. Frontend jobs come with the frontend
+  migrate -> restart -> health check. Not exercised against a server. Web jobs: see Frontend
 - ✅ Demo environment (`python -m app.scripts.seed_demo --reset`, PROMPT §31): four `[DEMO]` businesses (momo & burger
   QSR, kirana, family restaurant, clothing & general retail) built through the real API in-process: catalogue,
   recipes, size variants, suppliers with delivery days and late deliveries, GRNs, expenses (monthly/weekly, delivery
@@ -241,11 +242,48 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   AI_INTEGRATION, SECURITY, COMPLIANCE. `API_REFERENCE.md` (249 operations with the permission each declares) and
   `DATABASE_SCHEMA.md` (106 tables: tenancy, RLS, append-only, same-business checks, sync mode, references) are
   generated from the code and the migrated database (`python -m app.scripts.gen_docs`); `tests/test_docs.py` fails
-  if they are stale, if a setting is undocumented or if a relative link is broken. User guide: with the frontend
+  if they are stale, if a setting is undocumented or if a relative link is broken. User guide: `docs/USER_GUIDE.md`
 - Fixed by the documentation pass: `SYNC_INTERVAL_SECONDS` was ignored (the agent always waited 5 s); removed
   settings that did nothing (`WEATHER_PROVIDER`, `DEFAULT_CURRENCY`, `DEFAULT_TIMEZONE`, `APP_NAME`, `EXTRA`)
-## Frontend ⬜
-
+## Frontend ✅ (`apps/web`; CI web jobs not yet run on GitHub)
+- ✅ One Next.js 16 app (App Router, React 19, TanStack Query, Tailwind v4), 22 routes in three interfaces: owner
+  dashboard + back-office (`(owner)`: overview, analytics, forecasts, suggestions, assistant, products, stock,
+  purchases, suppliers, bills, customers, expenses, reports, compliance, kitchen, settings), full-screen POS (`/pos`)
+  and platform admin (`/admin`); sign-in, registration, onboarding. Every figure comes from the API (no sample data)
+- ✅ English + Hindi for every string (`src/i18n/{en,hi}.json`; a test checks parity, placeholders and that every key
+  used in code exists); language switch on every screen; Devanagari fonts
+- ✅ POS: touch + scanner, loose items by weight, channels per business type, bill discount within the role's limit,
+  cash/UPI/card/wallet/credit/split, totals computed on the device exactly as the server does (fixture generated
+  from the backend and shared by both test suites), receipt printing with FSSAI, register open/close with variance
+- ✅ Offline: IndexedDB catalogue + outbox, exactly-once replay with the bill's client id, provisional numbers kept;
+  service worker (production builds only) caches the POS page and its files so billing **starts** with no internet
+  on a device that opened it before; the member, business and stores are remembered per business in localStorage
+  and cleared on sign-out/expiry. Tested end to end (connection lost mid-session, and a new tab opened offline)
+- ✅ Owner: action centre with explained, approval-gated suggestions (draft PO / price change / draft offer need a
+  confirmation), charts (recharts) with tables, forecast band vs actuals, reorder plan limited by the saved budget;
+  settings sections incl. roles with permissions and limits, team invites with temporary passwords, change password
+- ✅ Platform admin UI: overview/health, businesses (suspend, change subscription), support queue, plans (versioned,
+  apply to subscribers), licences (issue with key shown once, suspend/revoke, activations, offline token),
+  regulatory versions, usage, shop servers, releases, audit log; support staff read-only, super admin writes
+- ✅ Tests: vitest 330 (API client incl. token refresh/expiry, POS totals and queue, formatting, i18n, remembered
+  data); Playwright 11 acceptance tests (billing online/offline + phone viewport, offline cold start, returns/voids,
+  purchases, settings + cashier password change, kitchen, demo owner + Hindi + cashier permissions, platform admin).
+  ESLint (incl. React Compiler rules) and `tsc` clean
+- ✅ Docker image (`apps/web/Dockerfile`: standalone, non-root uid 10001) wired into the dev, cloud (behind Caddy) and
+  edge (port 80, forwards `/api`) compose files, `upgrade.sh` and `deploy.yml`; CI jobs for lint/typecheck/test/
+  build/audit and the acceptance tests on a production build. **CI has never run on GitHub**
+- Backend added for the frontend: change password + profile, budgets list/delete (the saved budget limits the reorder
+  plan), open restaurant orders, per-line tax/cess on POS catalogue rows; fixed: today vs earlier periods compared
+  only up to the same hour, support detail lacked the business name, reopened requests kept `resolved_at`, revenue
+  estimate counted cancelled subscriptions, platform audit lacked actor names
+- Fixed by the frontend pass: a refused token refresh did not sign out (remembered data stayed); a failed background
+  refresh replaced pages with an error, which also stopped the POS from starting offline (data now stays on screen
+  under the error)
+- 🟡 Not done / not verified: the assistant and AI document reading UI were not exercised against a real model;
+  loyalty redemption is not implemented (points are only recorded); compliance catalogue editing and verification
+  are API-only; no accessibility audit and no measurements on low-end Android devices; PDF reports cannot show
+  Devanagari; acceptance tests leave their `E2E …` businesses in the target database; on a local server every device
+  comes through the same proxy, so the login rate limit is shared by the shop
 ## Known limitations / decisions
 - Stock is per store (no bin/location table). COGS uses moving WAC even for batch-tracked items.
 - Negative stock is allowed (billing must never block) and surfaced as a warning + data-quality signal.

@@ -320,7 +320,9 @@ def replenish(
     review_days: Annotated[int, Query(ge=1, le=60)] = 7,
     service_level: Literal["0.9", "0.95", "0.98"] = "0.95",
     include_ok: bool = False,
+    use_saved_budget: bool = True,
 ) -> dict:
+    """Reorder plan. Without `budget` the saved purchasing budget (Settings) limits it unless `use_saved_budget=false`."""
     res = replenishment.suggest(
         db,
         sc.org_id,
@@ -328,6 +330,7 @@ def replenish(
         review_days=review_days,
         service_level=float(service_level),
         budget=budget,
+        use_saved_budget=use_saved_budget,
         only_needed=not include_ok,
     )
     return {**res, "items": [replenishment.serialise(s) for s in res["items"]]}

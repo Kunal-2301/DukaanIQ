@@ -228,7 +228,8 @@ class PosProductOut(Schema):
     min_selling_price: DecimalStr | None
     price_includes_tax: bool
     tax_rate_code: str | None
-    tax_rate_pct: DecimalStr
+    tax_rate_pct: DecimalStr  # GST + cess, 0 unless the business is GST-registered (regular)
+    cess_pct: DecimalStr = Decimal("0")  # the cess part of tax_rate_pct (devices need it to compute totals exactly)
     barcodes: list[str]
     is_weighed: bool
     stock_qty: DecimalStr | None

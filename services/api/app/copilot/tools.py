@@ -532,6 +532,7 @@ def generate_purchase_recommendation(db, sc: StoreContext, a: PurchaseRecIn) -> 
         "items": items,
         "total_cost_within_budget": res["total_cost"],
         "budget": res["budget"],
+        "budget_source": res["budget_source"],
         "formula": "order = demand over (lead time + review days) + safety stock − on hand − on order, then MOQ/pack "
         "rounding and shelf-life cap",
         "forecast_model": {

@@ -46,6 +46,7 @@ def test_suspend_and_reactivate_business_is_audited(client, admin):  # type: ign
         a for a in admin.get("/admin/audit") if a["action"] == "platform.org_status_changed" and a["org_id"] == shop.org_id
     ]
     assert [a["data"]["to"] for a in log] == ["active", "suspended"]
+    assert log[0]["actor_email"] and log[0]["actor_name"]  # staff see who did it, not just an id
 
 
 def test_support_requests(client, admin, admin_engine):  # type: ignore[no-untyped-def]
@@ -60,12 +61,15 @@ def test_support_requests(client, admin, admin_engine):  # type: ignore[no-untyp
     assert req["status"] == "open" and req["messages"][0]["author_kind"] == "customer"
     queue = admin.get("/admin/support", params={"status": "open"})
     assert any(r["id"] == req["id"] and r["org_name"] == owner.org["name"] for r in queue)
+    assert admin.get(f"/admin/support/{req['id']}")["org_name"] == owner.org["name"]
     admin.post(f"/admin/support/{req['id']}/messages", {"body": "Please share /sync/local-status output"})
     detail = owner.get(f"/support/requests/{req['id']}")
     assert detail["status"] == "in_progress" and detail["messages"][-1]["author_kind"] == "platform"
     admin.patch(f"/admin/support/{req['id']}", {"status": "waiting_on_customer"})
     owner.post(f"/support/requests/{req['id']}/messages", {"body": "Here it is"})
     assert owner.get(f"/support/requests/{req['id']}")["status"] == "open"  # customer reply reopens
+    assert admin.patch(f"/admin/support/{req['id']}", {"status": "resolved"})["resolved_at"]
+    assert admin.patch(f"/admin/support/{req['id']}", {"status": "in_progress"})["resolved_at"] is None  # reopened
     other = make_business(client, "kirana", gst_status="unregistered")
     other.get(f"/support/requests/{req['id']}", expected=404)
     assert other.get("/support/requests") == []

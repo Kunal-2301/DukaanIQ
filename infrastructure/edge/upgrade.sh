@@ -26,7 +26,7 @@ if [ "${1:-}" = "rollback" ]; then
   dc stop api sync-agent
   dc run --rm --entrypoint sh backup /scripts/restore.sh "$2" dukaaniq --replace --objects-dir /tmp/objects-restore
   setver "$3"
-  dc up -d api sync-agent
+  dc up -d api sync-agent web
   if wait_healthy; then
     echo "rollback: running $3"
   else
@@ -45,14 +45,14 @@ dc run --rm --entrypoint sh backup /scripts/backup.sh
 bk=$(dc run --rm --entrypoint sh backup -c 'ls -1d /backups/20*Z | tail -1' | tr -d '\r')
 echo "upgrade: backup $bk"
 setver "$new"
-if [ "$new" = "local" ]; then dc build api; else dc pull api migrate sync-agent; fi
+if [ "$new" = "local" ]; then dc build api web; else dc pull api migrate sync-agent web; fi
 echo "upgrade: stopping API and sync agent (POS devices queue bills meanwhile)"
 dc stop api sync-agent
 if ! dc run --rm migrate; then
   echo "upgrade: MIGRATION FAILED. Roll back with: ./upgrade.sh rollback $bk $old" >&2
   exit 1
 fi
-dc up -d api sync-agent
+dc up -d api sync-agent web
 if wait_healthy; then
   echo "upgrade: done, running $new"
 else

@@ -34,8 +34,13 @@ retail). Modular monolith. Honest engineering: no fake AI, no fake integrations,
 - `app/sync/` — edge<->cloud sync (design: `docs/SYNC_DESIGN.md`): `policy.py` (authority per table: central/cfg/tx/
     state), `apply.py` (generic row apply), `service.py` (nodes, push/pull/snapshot), `agent.py` (edge loop),
     `guard.py` (cloud refuses branch transactions for edge-run stores). Capture = Postgres trigger `sync_capture()`.
-- `apps/web/` — Next.js (App Router, TS, Tailwind v4, shadcn-style components, TanStack Query). One app, separate
-  interfaces via route groups: `(owner)` dashboard/back-office, `pos/` full-screen POS, `admin/` platform admin.
+- `apps/web/` — Next.js 16 (App Router, React 19, TS, Tailwind v4, TanStack Query, recharts). Route groups: `(owner)`
+  dashboard/back-office, `pos/` full-screen POS, `admin/` platform admin (sections in `components/admin/*`, settings
+  sections in `components/settings/*`, hash-selected). `src/lib/`: `api.ts` (fetch + token refresh), `session.ts`
+  (tokens, org/store, remembered `diq.cache.*`), `auth.tsx` (useMe/useOrg/useStores, AuthGate), `hooks.ts`
+  (`useResetOn`, `useHash`), `pos/` (totals = server maths, IndexedDB catalogue + outbox `engine.ts`/`queue.ts`).
+  UI kit: `components/ui.tsx`, `kit.tsx`, `data.tsx` (QueryState, DataTable), `charts.tsx`. `public/sw.js` = POS
+  offline shell. `Dockerfile` (standalone, uid 10001). E2E in `e2e/*.spec.ts` (`helpers.ts`: newBusiness, apiAs).
 - `infrastructure/` — docker (edge + cloud compose), monitoring, scripts (backup/restore).
 - `datasets/synthetic/` — generator output (clearly labelled synthetic). `docs/` — architecture & guides.
 
@@ -49,7 +54,10 @@ uv run pytest -q                                         # tests (needs postgres
 uv run ruff check . && uv run ruff format --check .      # lint
 uv run python -m app.scripts.seed_demo --reset           # demo data
 uv run python -m app.scripts.gen_docs                    # regenerate API/schema reference docs
-cd apps/web && npm run dev                               # web on :3000
+cd apps/web && npm run dev                               # web on :3000 (API_INTERNAL_URL=http://localhost:8000)
+npm run lint && npx tsc --noEmit -p . && npx vitest run  # web checks
+npx next build && npx next start -p 3020                 # production build (needed for the service worker)
+E2E_BASE_URL=http://localhost:3020 E2E_ADMIN_EMAIL=<super admin> npx playwright test   # acceptance tests
 ```
 
 ## Non-negotiable conventions
@@ -112,6 +120,14 @@ cd apps/web && npm run dev                               # web on :3000
   so migrate it first). A new setting must be added to `docs/CONFIGURATION.md`. Relative doc links must resolve.
 - Demo data: `uv run python -m app.scripts.seed_demo --reset [--days N --scale X --only kirana]` (in-process API,
   ~15 min default). Reset touches only `is_demo` orgs named `[DEMO] …` + `demo.*@example.com` users.
+- Web: page files (`app/**/page.tsx`) must not export anything but the page. React Compiler lint: no setState in
+  effects; use `useResetOn(key, reset)`, `useSyncExternalStore` (`useHash`), or setState inside `.then`.
+  `DataTable` bleeds with `-mx-4`: put it in a padded Panel. Enum values shown via `labelFor(t, prefix, value)`.
+  Use `http://localhost`, not 127.0.0.1 (dev origin check). Service worker registers only in production builds;
+  `API_INTERNAL_URL` is frozen at build time. Queries with remembered data: check `!q.data`, not `q.isError` (a failed refresh keeps the data;
+  `QueryState` shows both). Remembered data must be scoped by org and cleared in `session.clear()/expired()`.
+- Acceptance tests create `E2E …` businesses in the target DB (never the demo ones). Local dev super admin:
+  `admin.dev@example.com` / `Demo-Passw0rd!` (created by me in the dev DB only).
 
 ## Workflow rules
 - Update `docs/IMPLEMENTATION_STATUS.md` + commit after each phase (git configured locally; never push).

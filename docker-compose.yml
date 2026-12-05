@@ -79,12 +79,12 @@ services:
       start_period: 30s
       retries: 3
 
-  web:
+  web:  # the browser calls /api on this origin; Next forwards it to the api service
     profiles: ["app"]
     build:
       context: ./apps/web
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        API_INTERNAL_URL: http://api:8000
     ports: ["${WEB_PORT:-3000}:3000"]
     depends_on: [api]
 

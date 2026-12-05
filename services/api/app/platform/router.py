@@ -376,7 +376,7 @@ def admin_support(ctx: Staff, db: DB, status: Annotated[str | None, Query(max_le
 @router.get("/admin/support/{request_id}")
 def admin_support_detail(request_id: uuid.UUID, ctx: Staff, db: DB) -> dict:
     r = service.get_request(db, request_id)
-    return {**service.request_dict(r), "messages": service.messages(db, r.id)}
+    return {**service.request_dict(r, service.org_name(db, r.org_id)), "messages": service.messages(db, r.id)}
 
 
 @router.post("/admin/support/{request_id}/messages")

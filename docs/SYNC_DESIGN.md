@@ -126,9 +126,13 @@ poisoned event cannot block the queue forever. Dead events are visible in `/sync
 
 ## Limitations (known, not hidden)
 
-* **Offline POS device queue**: the POS needs the local server. A POS device that loses the LAN is covered by the
-  PWA's client-side queue (frontend, not built yet). The server side is ready for it: idempotent `client_txn_id` and
-  sales older than 30 days accepted with `origin="device_offline"`.
+* **Offline POS device queue**: a POS device that cannot reach its server (the LAN is down, or a cloud-only shop
+  loses the internet) keeps billing from its own copy of the catalogue and queues bills in IndexedDB; they are sent
+  oldest first when the server is reachable, and the server's idempotent `client_txn_id` makes every retry safe
+  (proven in the browser test `apps/web/e2e/billing.spec.ts`). Limits: queued bills live in that browser's storage
+  (clearing the site's data before they are sent loses them; the POS shows how many are waiting but does not stop
+  the browser from being closed), stock shown on the device is its last copy, and such bills keep a device number
+  (`<prefix><store>/OFF/<device>/<n>`) instead of the store's running sequence.
 * **Inter-branch transfers** between two edge-managed stores: transactions are not streamed between edges, so the
   receiving store's local server never sees the outgoing transfer. Record transfers on the cloud for stores without an
   edge node, or as an adjustment at each end.

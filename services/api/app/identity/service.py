@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.audit import service as audit
 from app.core.config import get_settings
 from app.core.db import set_tenant, utcnow
-from app.core.errors import Conflict, Forbidden, Unauthorized
+from app.core.errors import Conflict, Forbidden, Unauthorized, ValidationFailed
 from app.core.security import (
     burn_password_check,
     create_access_token,
@@ -21,7 +21,7 @@ from app.core.security import (
     verify_password,
 )
 from app.identity.models import AuthSession, Membership, User
-from app.identity.schemas import MembershipOut, RegisterIn, TokenOut
+from app.identity.schemas import MembershipOut, ProfileIn, RegisterIn, TokenOut
 from app.organisations.models import Organisation
 
 MAX_FAILED_LOGINS = 5
@@ -160,3 +160,42 @@ def logout(db: Session, session_id: uuid.UUID) -> None:
     sess = db.get(AuthSession, session_id)
     if sess and not sess.revoked_at:
         sess.revoked_at = utcnow()
+
+
+def change_password(db: Session, user: User, session_id: uuid.UUID, current: str, new: str, ip: str | None) -> int:
+    """Sets a new password after checking the current one. Signs out every other session; returns how many."""
+    if not verify_password(current, user.password_hash):
+        audit.record(db, "auth.password_change_failed", user_id=user.id, ip=ip, entity_type="user", entity_id=user.id)
+        db.commit()
+        raise ValidationFailed("The current password is not correct", code="wrong_password")
+    if verify_password(new, user.password_hash):
+        raise ValidationFailed("Choose a password different from the current one", code="same_password")
+    user.password_hash = hash_password(new)
+    now = utcnow()
+    others = db.scalars(
+        select(AuthSession).where(
+            AuthSession.user_id == user.id, AuthSession.id != session_id, AuthSession.revoked_at.is_(None)
+        )
+    ).all()
+    for sess in others:
+        sess.revoked_at = now
+    audit.record(
+        db,
+        "auth.password_changed",
+        user_id=user.id,
+        ip=ip,
+        entity_type="user",
+        entity_id=user.id,
+        data={"signed_out": len(others)},
+    )
+    return len(others)
+
+
+def update_profile(db: Session, user: User, data: ProfileIn) -> User:
+    changes = data.model_dump(exclude_unset=True)
+    for k, v in changes.items():
+        setattr(user, k, v)
+    audit.record(
+        db, "auth.profile_updated", user_id=user.id, entity_type="user", entity_id=user.id, data={"fields": sorted(changes)}
+    )
+    return user

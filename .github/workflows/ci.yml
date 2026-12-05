@@ -64,6 +64,71 @@ jobs:
         if: failure()
         run: docker compose logs postgres | tail -200
 
+  web:
+    name: Web lint, types, unit tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  web-e2e:
+    name: Web acceptance tests (browser, API, Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/api/uv.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Start Postgres and Redis
+        run: docker compose up -d --wait postgres redis
+      - name: Migrate and start the API
+        working-directory: services/api
+        run: |
+          uv python install 3.13 && uv sync
+          uv run alembic upgrade head
+          nohup uv run uvicorn app.main:app --port 8000 > /tmp/api.log 2>&1 &
+      - name: Build and start the web app
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npm run build
+          nohup npm start > /tmp/web.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3000/login >/dev/null && curl -s -o /dev/null http://localhost:3000/api/v1/auth/me && break; sleep 2; done
+      # demo-owner needs the demo data and admin a platform account; the rest create their own businesses
+      - name: Acceptance tests (desktop and phone)
+        working-directory: apps/web
+        run: npx playwright test e2e/billing.spec.ts e2e/bills.spec.ts e2e/purchases.spec.ts e2e/settings.spec.ts e2e/kitchen.spec.ts e2e/offline.spec.ts
+      - name: Reports and logs on failure
+        if: failure()
+        run: tail -100 /tmp/api.log /tmp/web.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+
   dependency-audit:
     name: Dependency vulnerabilities
     runs-on: ubuntu-latest
@@ -103,6 +168,21 @@ jobs:
         run: |
           test "$(docker run --rm dukaaniq-api:ci id -u)" = "10001"
           docker run --rm -e ENVIRONMENT=test dukaaniq-api:ci python -c "import app.main, app.worker, app.sync.agent"
+      - name: Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/web
+          build-args: API_INTERNAL_URL=http://api:8000
+          tags: dukaaniq-web:ci
+          load: true
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Web image runs as non-root and serves pages
+        run: |
+          test "$(docker run --rm dukaaniq-web:ci id -u)" = "10001"
+          docker run -d --name web -p 3000:3000 dukaaniq-web:ci
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/login >/dev/null && exit 0; sleep 1; done
+          docker logs web; exit 1
 
   deploy-config:
     name: Deployment and monitoring config

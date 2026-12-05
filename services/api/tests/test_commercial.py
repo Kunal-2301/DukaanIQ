@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from decimal import Decimal
 
 import jwt
 import pytest
@@ -116,8 +117,18 @@ def test_trial_limits_and_billing_never_blocked(client, admin, trial_plan):  # t
         f"/admin/orgs/{shop.org_id}/subscription",
         {"addons": [{"code": "extra_branch", "name": "Extra branch", "limits_add": {"branches": 1}, "price": "299"}]},
     )
-    shop.post("/stores", {"name": "Branch 2", "code": "B2"}, expected=201)
+    b2 = shop.post("/stores", {"name": "Branch 2", "code": "B2"}, expected=201)
     assert shop.get("/billing/entitlements")["limits"]["branches"] == 2
+    # switching a branch or a person back on counts against the limit like adding one
+    shop.patch(f"/stores/{b2['id']}", {"is_active": False})
+    shop.post("/stores", {"name": "Branch 3", "code": "B3"}, expected=201)
+    r = shop.patch(f"/stores/{b2['id']}", {"is_active": True}, expected=403)
+    assert r["error"]["details"]["limit"] == "branches"
+    cashier = next(m for m in shop.get("/members") if m["role_code"] == "cashier")
+    shop.patch(f"/members/{cashier['id']}", {"status": "disabled"})
+    add_member(shop, "cashier")
+    r = shop.patch(f"/members/{cashier['id']}", {"status": "active"}, expected=403)
+    assert r["error"]["details"]["limit"] == "employees"
 
 
 def test_lapsed_and_past_due_states(client, admin, trial_plan):  # type: ignore[no-untyped-def]
@@ -333,3 +344,13 @@ def test_online_activation_against_a_real_licensing_server(  # type: ignore[no-u
         assert st["state"] == "valid" and "licensing_unreachable" in st["last_refresh_error"]
     finally:
         server.stop()
+
+
+def test_estimated_revenue_counts_only_subscriptions_that_renew(client, admin, trial_plan):  # type: ignore[no-untyped-def]
+    shop = make_business(client, "kirana", gst_status="unregistered")  # starts a trial: not revenue
+    before = Decimal(admin.get("/admin/overview")["subscriptions"]["estimated_mrr_inr"])
+    admin.put(f"/admin/orgs/{shop.org_id}/subscription", {"status": "active", "billing_cycle": "monthly"})
+    assert Decimal(admin.get("/admin/overview")["subscriptions"]["estimated_mrr_inr"]) == before + Decimal("499")
+    admin.put(f"/admin/orgs/{shop.org_id}/subscription", {"status": "cancelled"})  # active until period end, won't renew
+    assert shop.get("/billing/entitlements")["state"] == "active"
+    assert Decimal(admin.get("/admin/overview")["subscriptions"]["estimated_mrr_inr"]) == before

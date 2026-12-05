@@ -253,3 +253,26 @@ def test_duplicate_bills_need_the_same_items_total_and_payment(client):
     dup = checks["duplicate_bills"]
     assert dup["status"] == "warn" and dup["count"] == 1, dup
     assert {dup["examples"][0]["bill_a"], dup["examples"][0]["bill_b"]} == {first, second}
+
+
+def test_saved_purchasing_budget_limits_the_reorder_plan(shop):
+    api: Api = shop["api"]
+    assert api.get("/budgets") == []
+    api.put("/budgets", {"kind": "purchasing_weekly", "amount": "1"})
+    rep = api.get("/intelligence/replenishment?include_ok=true")
+    assert rep["budget"] == "1.00" and rep["budget_source"] == "purchasing_weekly"
+    costly = [i for i in rep["items"] if i["est_cost"] is not None and float(i["est_cost"]) > 1]
+    assert all(i["budget_status"] == "deferred_budget" for i in costly)
+    # an explicit budget wins; the saved one can be switched off
+    assert api.get("/intelligence/replenishment?budget=500")["budget_source"] == "given"
+    off = api.get("/intelligence/replenishment?use_saved_budget=false")
+    assert off["budget"] is None and off["budget_source"] is None
+    # the branch's own budget beats the business-wide one; monthly is scaled to the 7-day review period
+    api.put("/budgets", {"kind": "purchasing_monthly", "amount": "3000", "store_id": api.store_id})
+    rep = api.get("/intelligence/replenishment")
+    assert rep["budget"] == "700.00" and rep["budget_source"] == "purchasing_monthly"
+    saved = api.get("/budgets")
+    assert sorted(b["kind"] for b in saved) == ["purchasing_monthly", "purchasing_weekly"]
+    for b in saved:
+        api.delete(f"/budgets/{b['id']}")
+    assert api.get("/budgets") == [] and api.get("/intelligence/replenishment")["budget"] is None

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import Field
 
 from app.core.deps import DB, StoreContext, store_perm
+from app.core.money import q2
 from app.core.schemas import DecimalStr, Schema
 from app.restaurant import service
 from app.restaurant.models import RestaurantOrder
@@ -82,7 +83,7 @@ def _order(o: RestaurantOrder) -> dict:
             for i in o.items
         ],
         "running_total": str(
-            sum((Decimal(i.unit_price) * Decimal(i.qty) for i in o.items if i.status != "cancelled"), Decimal(0))
+            q2(sum((Decimal(i.unit_price) * Decimal(i.qty) for i in o.items if i.status != "cancelled"), Decimal(0)))
         ),
     }
 
@@ -114,6 +115,12 @@ def open_order(data: OrderIn, sc: Orders, db: DB) -> dict:
     )
     db.commit()
     return _order(o)
+
+
+@router.get("/orders")
+def list_open_orders(sc: Orders, db: DB) -> list[dict]:
+    """Open orders at this store (dine-in, takeaway and delivery), oldest first."""
+    return [{**_order(o), "table": t.name if t else None} for o, t in service.open_orders(db, sc.store)]
 
 
 @router.get("/orders/{order_id}")
