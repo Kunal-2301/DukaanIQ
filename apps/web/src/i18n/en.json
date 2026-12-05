@@ -493,6 +493,7 @@
     "to": "To",
     "today": "Today",
     "total": "Total",
+    "type": "Type",
     "unit": "Unit",
     "yes": "Yes"
   },
@@ -1081,6 +1082,7 @@
       "tax": "Confirm GST settings",
       "team": "Invite your staff"
     },
+    "stepDone": "Done",
     "title": "Overview",
     "trendTitle": "Last 30 days",
     "vsLastMonth": "vs same days last month",
@@ -1194,6 +1196,8 @@
     "searchPlaceholder": "Search by name, or scan a barcode",
     "sendNow": "Send now",
     "short": "Short by {amount}",
+    "showMore": "Show more",
+    "showing": "Showing {count} of {total} items. Search, scan or pick a category to find one quickly.",
     "signOutWaiting": "{count} bills on this device have not reached the server yet. They stay here and are sent after the next sign-in. Sign out?",
     "splitLeft": "{amount} left to allocate",
     "splitOk": "Adds up to the total",

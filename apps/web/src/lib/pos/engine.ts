@@ -74,7 +74,21 @@ export async function loadCached(orgId: string, storeId: string): Promise<PosDat
 }
 
 /** Fetch the counter's data from the server and keep a copy on the device. */
-export async function refresh(orgId: string, storeId: string): Promise<PosData> {
+const inflight = new Map<string, Promise<PosData>>();
+
+/** The server's copy of the counter data. Calls made while one is under way share it (billing starts loading while
+    the sign-in is still being checked). */
+export function refresh(orgId: string, storeId: string): Promise<PosData> {
+  const k = key(orgId, storeId);
+  let p = inflight.get(k);
+  if (!p) {
+    p = fetchPosData(orgId, storeId).finally(() => inflight.delete(k));
+    inflight.set(k, p);
+  }
+  return p;
+}
+
+async function fetchPosData(orgId: string, storeId: string): Promise<PosData> {
   const [catalogue, categories, tax, stores, offers] = await Promise.all([
     get<PosProduct[]>("/pos/catalogue"),
     get<Category[]>("/categories"),

@@ -113,7 +113,7 @@ function Nodes() {
             { key: "v", header: t("settings.sync.version"), hideBelow: "md", cell: (n) => n.app_version ?? "—" },
             {
               key: "a",
-              header: "",
+              header: <span className="sr-only">{t("common.actions")}</span>,
               align: "right",
               cell: (n) =>
                 n.status === "active" ? (

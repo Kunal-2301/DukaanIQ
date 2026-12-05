@@ -132,6 +132,12 @@ E2E_BASE_URL=http://localhost:3020 E2E_ADMIN_EMAIL=<super admin> npx playwright 
   Use `http://localhost`, not 127.0.0.1 (dev origin check). Service worker registers only in production builds;
   `API_INTERNAL_URL` is frozen at build time. Queries with remembered data: check `!q.data`, not `q.isError` (a failed refresh keeps the data;
   `QueryState` shows both). Remembered data must be scoped by org and cleared in `session.clear()/expired()`.
+- Accessibility: `e2e/a11y.spec.ts` (axe, WCAG A/AA, every page + tabs, desktop and phone) runs in CI: new screens or
+  colours must pass it. Text colours must keep 4.5:1 on paper/canvas/sunk/washes (leaf/amber were darkened for this).
+  On the dark POS bar focus rings are paper (`.on-ink`). Dialogs are named by their title (`aria-labelledby`).
+- Low-end phones: `node scripts/low-end-check.mjs <base>` (production build; emulated 4x/6x CPU + Slow 4G, 1,500
+  products; results in `docs/PERFORMANCE.md`). The POS grid renders at most 120 tiles (`TILES`) and memoised
+  `ProductTile`s: keep it that way. Devanagari font is not preloaded and has no width axis (726 KB otherwise).
 - Acceptance tests create `E2E …` businesses in the target DB (never the demo ones). Local dev super admin:
   `admin.dev@example.com` / `Demo-Passw0rd!` (created by me in the dev DB only).
 

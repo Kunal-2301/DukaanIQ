@@ -116,7 +116,7 @@ export default function ExpensesPage() {
               },
               {
                 key: "x",
-                header: "",
+                header: <span className="sr-only">{t("common.actions")}</span>,
                 align: "right",
                 cell: (r) =>
                   r.status === "void" ? (

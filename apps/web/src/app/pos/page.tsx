@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -140,6 +140,12 @@ const CHANNELS: Record<string, Channel[]> = {
 /* ------------------------------------------------------------------ page */
 
 export default function PosPage() {
+  // start loading products and prices while the sign-in is checked: one round trip less on a phone's first visit
+  useEffect(() => {
+    const org = session.orgId();
+    const store = session.storeId();
+    if (session.isSignedIn() && org && store) refresh(org, store).catch(() => undefined);
+  }, []);
   return (
     <AuthGate>
       <Pos />
@@ -274,31 +280,36 @@ function Pos() {
         onReload={pos.reload}
       />
 
-      {pos.loading && !pos.data ? (
-        <div className="p-6">
-          <Loading rows={6} />
-        </div>
-      ) : !pos.data ? (
-        <div className="mx-auto max-w-lg p-6">
-          <ErrorNote error={pos.error} onRetry={pos.reload} />
-          <p className="mt-3 text-sm text-muted">{t("pos.needsFirstLoad")}</p>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          <ProductPane data={pos.data} cart={cart} onAdd={add} setDialog={setDialog} />
-          <aside className="hidden w-[420px] shrink-0 border-l border-rule bg-paper lg:flex lg:flex-col">{billPanel}</aside>
-        </div>
-      )}
+      <main className="flex min-h-0 flex-1 flex-col">
+        <h1 className="sr-only">{t("nav.pos")}</h1>
+        {pos.loading && !pos.data ? (
+          <div className="p-6">
+            <Loading rows={6} />
+          </div>
+        ) : !pos.data ? (
+          <div className="mx-auto max-w-lg p-6">
+            <ErrorNote error={pos.error} onRetry={pos.reload} />
+            <p className="mt-3 text-sm text-muted">{t("pos.needsFirstLoad")}</p>
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1">
+            <ProductPane data={pos.data} cart={cart} onAdd={add} setDialog={setDialog} />
+            <aside aria-label={t("pos.bill")} className="hidden w-[420px] shrink-0 border-l border-rule bg-paper lg:flex lg:flex-col">
+              {billPanel}
+            </aside>
+          </div>
+        )}
 
-      {/* phones and portrait tablets: the bill opens over the products */}
-      {pos.data ? (
-        <div className="border-t border-rule bg-paper p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
-          <Button variant={count ? "charge" : "secondary"} size="lg" className="w-full justify-between" onClick={() => setDialog("bill")} disabled={!count}>
-            <span>{t("pos.viewBill", { count })}</span>
-            <span className="font-figure text-xl">{rupees(priced.grandTotal)}</span>
-          </Button>
-        </div>
-      ) : null}
+        {/* phones and portrait tablets: the bill opens over the products */}
+        {pos.data ? (
+          <div className="border-t border-rule bg-paper p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
+            <Button variant={count ? "charge" : "secondary"} size="lg" className="w-full justify-between" onClick={() => setDialog("bill")} disabled={!count}>
+              <span>{t("pos.viewBill", { count })}</span>
+              <span className="font-figure text-xl">{rupees(priced.grandTotal)}</span>
+            </Button>
+          </div>
+        ) : null}
+      </main>
       <Dialog open={dialog === "bill"} onClose={() => setDialog(null)} title={t("pos.bill")}>
         <div className="-mx-5 -my-4 flex h-[calc(100dvh-7.5rem)] flex-col sm:h-[70dvh]">{billPanel}</div>
       </Dialog>
@@ -405,7 +416,7 @@ function TopBar({
   const qc = useQueryClient();
   const waiting = outbox.pending + outbox.failed;
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 bg-ink px-2 text-paper sm:px-4">
+    <header className="on-ink flex h-14 shrink-0 items-center gap-2 bg-ink px-2 text-paper sm:px-4">
       {can("analytics.view") ? (
         <Link href="/overview" className="rounded p-2 hover:bg-ink-soft" aria-label={t("pos.dashboard")}>
           <LayoutDashboard className="size-5" />
@@ -474,7 +485,12 @@ function TopBar({
 
 /* ------------------------------------------------------------------ products */
 
-function ProductPane({
+/* A shop can have thousands of items. The grid shows the first TILES matches (search, scan or a category finds the
+   rest; "Show more" adds the next ones), it is memoised so opening a dialog does not touch it, and a tile re-renders
+   only when its own quantity changes. Measured on an emulated low-end phone: scripts/low-end-check.mjs. */
+const TILES = 120;
+
+const ProductPane = memo(function ProductPane({
   data,
   cart,
   onAdd,
@@ -488,6 +504,8 @@ function ProductPane({
   const t = useT();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string>("all");
+  const [limit, setLimit] = useState(TILES);
+  useResetOn(`${q}\u0000${cat}`, () => setLimit(TILES));
   const input = useRef<HTMLInputElement>(null);
   const inCart = useMemo(() => new Map(cart.map((l, i) => [l.product.id, { qty: l.qty, i }])), [cart]);
   const usedCats = useMemo(() => {
@@ -526,6 +544,12 @@ function ProductPane({
     }
     onAdd(p);
   };
+  // tiles get one stable handler that always runs the current `tap`
+  const latestTap = useRef(tap);
+  useEffect(() => {
+    latestTap.current = tap;
+  });
+  const onTap = useCallback((p: PosProduct) => latestTap.current(p), []);
 
   return (
     <section className="flex min-w-0 flex-1 flex-col">
@@ -577,47 +601,61 @@ function ProductPane({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {shown.length ? (
-          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-            {shown.map((p) => {
-              const c = inCart.get(p.id);
-              const out = p.stock_qty !== null && Number(p.stock_qty) <= 0;
-              return (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    onClick={() => tap(p)}
-                    className={cx(
-                      "relative flex h-full min-h-[88px] w-full flex-col justify-between gap-2 rounded-[var(--radius-ctl)] border bg-paper p-3 text-left",
-                      "active:bg-sunk",
-                      c ? "border-ink" : "border-rule hover:border-ink/40",
-                    )}
-                  >
-                    <span className="line-clamp-2 font-medium leading-snug">{p.name}</span>
-                    {p.local_name ? <span className="-mt-1.5 line-clamp-1 text-sm text-muted">{p.local_name}</span> : null}
-                    <span className="flex items-end justify-between gap-2">
-                      <span className="font-figure text-lg">
-                        {money(p.selling_price, Number(p.selling_price) % 1 !== 0)}
-                        {p.is_weighed ? <span className="font-sans text-sm font-normal text-muted">/{p.unit_code}</span> : null}
-                      </span>
-                      {out ? <Badge tone="bad">{t("pos.outOfStock")}</Badge> : null}
-                    </span>
-                    {c ? (
-                      <span className="absolute -right-1.5 -top-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-sm font-semibold text-paper tnum">
-                        {c.qty}
-                      </span>
-                    ) : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+              {shown.slice(0, limit).map((p) => (
+                <ProductTile key={p.id} p={p} qty={inCart.get(p.id)?.qty} onTap={onTap} />
+              ))}
+            </ul>
+            {shown.length > limit ? (
+              <div className="flex flex-col items-center gap-2 p-4 text-center text-sm text-muted">
+                <p>{t("pos.showing", { count: limit, total: shown.length })}</p>
+                <Button variant="secondary" onClick={() => setLimit((n) => n + TILES)}>
+                  {t("pos.showMore")}
+                </Button>
+              </div>
+            ) : null}
+          </>
         ) : (
           <p className="p-6 text-center text-muted">{data.catalogue.length ? t("pos.noMatch") : t("pos.noProducts")}</p>
         )}
       </div>
     </section>
   );
-}
+});
+
+const ProductTile = memo(function ProductTile({ p, qty, onTap }: { p: PosProduct; qty: string | undefined; onTap: (p: PosProduct) => void }) {
+  const t = useT();
+  const out = p.stock_qty !== null && Number(p.stock_qty) <= 0;
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onTap(p)}
+        className={cx(
+          "relative flex h-full min-h-[88px] w-full flex-col justify-between gap-2 rounded-[var(--radius-ctl)] border bg-paper p-3 text-left",
+          "active:bg-sunk",
+          qty ? "border-ink" : "border-rule hover:border-ink/40",
+        )}
+      >
+        <span className="line-clamp-2 font-medium leading-snug">{p.name}</span>
+        {p.local_name ? <span className="-mt-1.5 line-clamp-1 text-sm text-muted">{p.local_name}</span> : null}
+        <span className="flex items-end justify-between gap-2">
+          <span className="font-figure text-lg">
+            {money(p.selling_price, Number(p.selling_price) % 1 !== 0)}
+            {p.is_weighed ? <span className="font-sans text-sm font-normal text-muted">/{p.unit_code}</span> : null}
+          </span>
+          {out ? <Badge tone="bad">{t("pos.outOfStock")}</Badge> : null}
+        </span>
+        {qty ? (
+          <span className="absolute -right-1.5 -top-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-sm font-semibold text-paper tnum">
+            {qty}
+          </span>
+        ) : null}
+      </button>
+    </li>
+  );
+});
 
 /* ------------------------------------------------------------------ bill */
 

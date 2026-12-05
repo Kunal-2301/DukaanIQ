@@ -26,7 +26,8 @@ it can start without internet once it has been opened online on that device.
 **Billing** is built for touch screens and barcode scanners.
 
 * Tap an item, or type or scan in **Search by name, or scan a barcode**. Use **One more / One less**, or tap the
-  quantity to type it. Loose items ask for the weight.
+  quantity to type it. Loose items ask for the weight. With many items, the screen shows the first 120 that match
+  and **Show more** below them; searching, scanning or picking a category finds any item.
 * **Order type** (counter, takeaway, delivery, dine-in) depends on the kind of business.
 * **Offers** the owner has turned on apply by themselves when the bill qualifies (for example a happy hour, a combo
   price or buy one get one): the offer's name and amount show under the item and in **Offers**. One offer per item;

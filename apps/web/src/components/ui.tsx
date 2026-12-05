@@ -10,6 +10,7 @@ import {
   useRef,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -275,14 +276,29 @@ export function Tabs<K extends string>({
   items: { key: K; label: ReactNode; count?: number }[];
   className?: string;
 }) {
+  // arrow keys move between tabs (and select them); only the selected tab is in the Tab order
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = items.findIndex((it) => it.key === value);
+    const next =
+      e.key === "ArrowRight" ? (i + 1) % items.length
+      : e.key === "ArrowLeft" ? (i - 1 + items.length) % items.length
+      : e.key === "Home" ? 0
+      : e.key === "End" ? items.length - 1
+      : -1;
+    if (next < 0 || !items.length) return;
+    e.preventDefault();
+    onChange(items[next].key);
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  };
   return (
-    <div role="tablist" className={cx("flex gap-1 overflow-x-auto border-b border-rule", className)}>
+    <div role="tablist" onKeyDown={onKeyDown} className={cx("flex gap-1 overflow-x-auto border-b border-rule", className)}>
       {items.map((it) => (
         <button
           key={it.key}
           role="tab"
           type="button"
           aria-selected={value === it.key}
+          tabIndex={value === it.key ? 0 : -1}
           onClick={() => onChange(it.key)}
           className={cx(
             "-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-[15px]",
@@ -316,6 +332,7 @@ export function Dialog({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   // closing because `open` turned false is not the user closing it: don't report it (another dialog may be opening)
   const closingFromProp = useRef(false);
   const t = useT();
@@ -331,6 +348,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
       onClose={() => {
         if (closingFromProp.current) closingFromProp.current = false;
         else onClose();
@@ -348,7 +366,9 @@ export function Dialog({
       {open ? (
         <div className="flex max-h-[inherit] flex-col max-sm:h-full">
           <header className="flex items-center justify-between gap-3 border-b border-rule px-5 py-3">
-            <h2 className="font-heading text-lg">{title}</h2>
+            <h2 id={titleId} className="font-heading text-lg">
+              {title}
+            </h2>
             <Button variant="ghost" size="sm" onClick={onClose} aria-label={t("common.close")}>
               <X className="size-4" />
             </Button>

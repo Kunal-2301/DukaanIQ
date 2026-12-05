@@ -208,7 +208,7 @@ function PnlTab({ range }: { range: Range }) {
               <table className="w-full text-[15px]">
                 <thead>
                   <tr className="border-b border-rule text-left text-sm text-muted">
-                    <th className="py-2 font-medium" />
+                    <td />
                     <th className="py-2 text-right font-medium">{t("analytics.thisPeriod")}</th>
                     {prev ? <th className="hidden py-2 text-right font-medium sm:table-cell">{t("analytics.previous")}</th> : null}
                   </tr>
@@ -230,7 +230,7 @@ function PnlTab({ range }: { range: Range }) {
                 </tbody>
               </table>
               <div>
-                <h3 className="mb-2 font-heading">{t("analytics.expensesByCategory")}</h3>
+                <h2 className="mb-2 font-heading">{t("analytics.expensesByCategory")}</h2>
                 <DataTable
                   dense
                   rows={p.expenses_by_category}
@@ -364,10 +364,10 @@ function Heatmap({ data }: { data: Hourly }) {
           <table className="border-separate border-spacing-[2px] text-xs">
             <thead>
               <tr>
-                <th />
+                <td />
                 {hours.map((h) => (
                   <th key={h} className="w-9 font-normal text-muted tnum">
-                    {h % 2 === 0 ? String(h).padStart(2, "0") : ""}
+                    {h % 2 === 0 ? String(h).padStart(2, "0") : <span className="sr-only">{String(h).padStart(2, "0")}</span>}
                   </th>
                 ))}
               </tr>

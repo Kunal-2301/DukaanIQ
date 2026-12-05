@@ -295,7 +295,7 @@ function Roles() {
                   .map((k) => t(`settings.roles.limitShort.${k}`, { v: r.limits[k] }))
                   .join(" · ") || "—",
             },
-            { key: "k", header: "", hideBelow: "sm", cell: (r) => (r.is_system ? <Badge>{t("settings.roles.builtIn")}</Badge> : <Badge tone="info">{t("settings.roles.custom")}</Badge>) },
+            { key: "k", header: t("common.type"), hideBelow: "sm", cell: (r) => (r.is_system ? <Badge>{t("settings.roles.builtIn")}</Badge> : <Badge tone="info">{t("settings.roles.custom")}</Badge>) },
           ]}
         />
       </QueryState>

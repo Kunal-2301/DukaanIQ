@@ -275,7 +275,7 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   if they are stale, if a setting is undocumented or if a relative link is broken. User guide: `docs/USER_GUIDE.md`
 - Fixed by the documentation pass: `SYNC_INTERVAL_SECONDS` was ignored (the agent always waited 5 s); removed
   settings that did nothing (`WEATHER_PROVIDER`, `DEFAULT_CURRENCY`, `DEFAULT_TIMEZONE`, `APP_NAME`, `EXTRA`)
-## Frontend ✅ (`apps/web`; CI web jobs not yet run on GitHub)
+## Frontend ✅ (`apps/web`)
 - ✅ One Next.js 16 app (App Router, React 19, TanStack Query, Tailwind v4), 22 routes in three interfaces: owner
   dashboard + back-office (`(owner)`: overview, analytics, forecasts, suggestions, assistant, products, stock,
   purchases, suppliers, bills, customers, expenses, reports, compliance, kitchen, settings), full-screen POS (`/pos`)
@@ -301,21 +301,39 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   ESLint (incl. React Compiler rules) and `tsc` clean
 - ✅ Docker image (`apps/web/Dockerfile`: standalone, non-root uid 10001) wired into the dev, cloud (behind Caddy) and
   edge (port 80, forwards `/api`) compose files, `upgrade.sh` and `deploy.yml`; CI jobs for lint/typecheck/test/
-  build/audit and the acceptance tests on a production build. **CI has never run on GitHub**
+  build/audit and the acceptance tests on a production build (green on GitHub)
 - Backend added for the frontend: change password + profile, budgets list/delete (the saved budget limits the reorder
   plan), open restaurant orders, per-line tax/cess on POS catalogue rows; fixed: today vs earlier periods compared
   only up to the same hour, support detail lacked the business name, reopened requests kept `resolved_at`, revenue
   estimate counted cancelled subscriptions, platform audit lacked actor names
+- ✅ **Accessibility** (2026-12-05): `e2e/a11y.spec.ts` runs axe-core (WCAG 2.0/2.1/2.2 A and AA rules) on 49
+  screens on desktop and on a phone: sign-in, registration, onboarding, every owner page and each of its tabs, every
+  settings section, billing (empty, with an item, the bill, the payment dialog), Hindi, and platform admin. It
+  passes with no violations, in CI. Fixed on the way: leaf green and amber text were below 4.5:1 on grey and tinted
+  backgrounds (now #15754f and #a94e08, at least 4.6:1 everywhere); dialogs had no accessible name; the focus ring
+  was invisible on the dark billing bar; billing had no main landmark or heading; tabs had no arrow-key support (now
+  the WAI-ARIA pattern: arrows, Home/End, one Tab stop); empty table headers; a skipped heading level; the setup
+  checklist's done/not-done state was visual only. Keyboard checks for tabs, the payment dialog (named, Escape
+  closes, focus returns to Charge) and the focus ring are in the same spec. 🟡 axe finds part of the problems only:
+  no screen reader (TalkBack) session by a person yet
+- ✅ **Low-end phone** (emulated, 2026-12-05; `scripts/low-end-check.mjs`, results in `docs/PERFORMANCE.md`): with
+  1,500 products, a 6x slower CPU and Slow 4G, every billing interaction responds in under 130 ms (was up to 272 ms),
+  a first visit shows products in 4.7 s (was 6.5 s) and a repeat visit in under 0.4 s. Changes: the billing grid shows
+  120 matches at a time with **Show more**, memoised tiles; Devanagari font 726 KB → 251 KB and loaded only for
+  Hindi; products load in parallel with the sign-in check. 🟡 Not checked on a real Android phone
 - Fixed by the frontend pass: a refused token refresh did not sign out (remembered data stayed); a failed background
   refresh replaced pages with an error, which also stopped the POS from starting offline (data now stays on screen
   under the error)
 - 🟡 Not done / not verified: the assistant and AI document reading UI were not exercised against a real model;
   compliance catalogue editing and verification
-  are API-only; no accessibility audit and no measurements on low-end Android devices; PDF reports cannot show
+  are API-only; PDF reports cannot show
   Devanagari; acceptance tests leave their `E2E …` businesses in the target database; on a local server every device
   comes through the same proxy, so the login rate limit is shared by the shop
 ## Known limitations / decisions
 - Stock is per store (no bin/location table). COGS uses moving WAC even for batch-tracked items.
+- A product without a given SKU gets the first 8 letters of its name, numbered (`AASHIRVA`, `AASHIRVA-1`, ...). Two
+  people adding similarly named products at the same instant can get "conflicts with existing data"; trying again
+  works.
 - Negative stock is allowed (billing must never block) and surfaced as a warning + data-quality signal.
 - Stock count variance is measured at posting time.
 - Restaurant inventory is consumed at billing, not at KOT time; cancelled-after-prep items should be logged as wastage.

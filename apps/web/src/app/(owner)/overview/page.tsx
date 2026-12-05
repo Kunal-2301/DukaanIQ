@@ -87,9 +87,10 @@ function Onboarding() {
           const ok = done.has(s.step);
           return (
             <li key={s.step} className="flex items-center gap-2 py-1">
-              {ok ? <CheckCircle2 className="size-5 text-leaf" /> : <Circle className="size-5 text-rule" />}
+              {ok ? <CheckCircle2 className="size-5 text-leaf" /> : <Circle className="size-5 text-muted" />}
               <Link href={s.href} className={cx("flex-1", ok ? "text-muted line-through" : "underline-offset-2 hover:underline")}>
                 {t(`overview.step.${s.step}`)}
+                {ok ? <span className="sr-only">: {t("overview.stepDone")}</span> : null}
               </Link>
               {!ok ? (
                 <button type="button" className="text-sm text-muted hover:text-ink" onClick={() => mark.mutate(s.step)}>

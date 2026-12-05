@@ -4,7 +4,9 @@ import { Providers } from "./providers";
 import "./globals.css";
 
 const latin = Anek_Latin({ subsets: ["latin", "latin-ext"], axes: ["wdth"], variable: "--font-anek-latin", display: "swap" });
-const deva = Anek_Devanagari({ subsets: ["devanagari"], axes: ["wdth"], variable: "--font-anek-devanagari", display: "swap" });
+// Devanagari (251 KB) is fetched only when Hindi text is on screen, and without the width axis, which would make it
+// 709 KB: Hindi headings are set at normal width; figures use the Latin face and stay condensed.
+const deva = Anek_Devanagari({ subsets: ["devanagari"], variable: "--font-anek-devanagari", display: "swap", preload: false });
 
 export const metadata: Metadata = {
   title: { default: "DukaanIQ", template: "%s · DukaanIQ" },

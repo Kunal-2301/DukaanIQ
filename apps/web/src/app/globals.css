@@ -15,9 +15,10 @@
   --color-marigold-wash: #fff4dc;
   --color-khata: #b3261e;
   --color-khata-wash: #fbeceb;
-  --color-leaf: #17805a;
+  /* leaf and amber are text colours too: each keeps at least 4.5:1 against paper, canvas, sunk and every wash */
+  --color-leaf: #15754f;
   --color-leaf-wash: #e6f3ee;
-  --color-amber: #b45309;
+  --color-amber: #a94e08;
   --color-amber-wash: #fdf1e4;
 
   --font-sans: var(--font-anek-latin), var(--font-anek-devanagari), ui-sans-serif, system-ui, sans-serif;
@@ -44,9 +45,18 @@
   :lang(hi) body {
     line-height: 1.6;
   }
+  /* Hindi labels on English screens (the language switch) use the phone's own Devanagari font, so the 251 KB web
+     font is downloaded only when Hindi is in use */
+  :root:lang(en) [lang="hi"] {
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
   :focus-visible {
     outline: 2px solid var(--color-ink);
     outline-offset: 2px;
+  }
+  /* on the dark (ink) bars the focus ring is drawn in paper so it stays visible */
+  .on-ink :focus-visible {
+    outline-color: var(--color-paper);
   }
   ::selection {
     background: var(--color-marigold-wash);
