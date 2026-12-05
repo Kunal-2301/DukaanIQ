@@ -140,8 +140,8 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   via structured output on a test invoice; usage and cost recorded (incl. cache read/write tokens)
 - 🟡 Claude and Gemini are checked only against canned wire-format responses (no live run). Through LangChain, Claude
   needs an API key (`ANTHROPIC_API_KEY` or `LLM_API_KEY`): `ant auth login` profiles are not picked up by
-  langchain-anthropic. ⚠ The dev `.env` still has the default `LLM_COST_*` (Claude Opus 5.5 prices) while using
-  OpenAI, so cost estimates there are wrong until the owner sets the model's prices
+  langchain-anthropic. Cost estimates use the `LLM_COST_*` prices in `.env` (set by the owner for the OpenAI model in
+  use); they must be updated whenever the model or its price changes
 - 🟡 Only anthropic, openai and google_genai integrations are installed; other providers need their
   `langchain-<provider>` package and are untested. OpenAI/Gemini get non-strict function calling (our optional tool
   fields don't meet OpenAI strict mode)
