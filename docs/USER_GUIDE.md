@@ -28,7 +28,13 @@ it can start without internet once it has been opened online on that device.
 * Tap an item, or type or scan in **Search by name, or scan a barcode**. Use **One more / One less**, or tap the
   quantity to type it. Loose items ask for the weight.
 * **Order type** (counter, takeaway, delivery, dine-in) depends on the kind of business.
+* **Offers** the owner has turned on apply by themselves when the bill qualifies (for example a happy hour, a combo
+  price or buy one get one): the offer's name and amount show under the item and in **Offers**. One offer per item;
+  when several fit, the bill gets the one that takes off the most. Offers do not use up the cashier's discount limit.
 * **Discount** applies to the whole bill, in rupees or percent, within your role's discount limit.
+* **Loyalty points** (when switched on under **Settings > Calendar and budgets**): add the customer's mobile number
+  and their points show next to it; **Use points** takes them off the bill at the value per point you set. Points can
+  be spent only while online (the server checks the balance); voiding the bill gives them back.
 * **Charge ₹…** opens the payment: cash (type **Cash received** to see the change), UPI, card (last 4 digits or slip
   number only, never the full card number), wallet, credit (udhaar: needs the customer's mobile number) or split.
   Totals are rounded to the rupee as on the printed bill.

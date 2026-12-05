@@ -29,8 +29,18 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - ✅ Restaurant: tables, orders, KOTs with status flow, item cancel, billing → sale + recipe consumption
 - ✅ Customers: profiles, consent, export, anonymisation (erasure)
 - ✅ Expenses with fixed/variable behaviour; voids instead of deletes
-- 🟡 Promotions: CRUD, owner activation, observed performance. Not auto-applied at POS (cashier applies discount with
-  promotion id).
+- ✅ Promotions: CRUD, owner activation, observed performance. Running offers apply at the POS by themselves (percent,
+  flat per unit, combo price, buy-get; days, hours, dates, store), online and offline, with the same arithmetic on
+  the device and the server (`promotions/engine.py` = `lib/pos/promotions.ts`, 300 + 120 generated cases in
+  `promotions.fixture.json`). The server refuses an offer discount larger than the rules give, and (online) an
+  offer that is not running (15-minute grace). Offer discounts do not count against the cashier's discount limit.
+  Decisions: one offer per line, best total first; combos/buy-get use whole units and claim every line of their
+  products; a clearance offer drafted for one batch applies to the product (the POS does not pick batches)
+- ✅ Loyalty redemption: points spent at the POS (online only: the server locks and checks the balance) as a bill-level
+  discount before tax, shared across lines with the bill discount, outside the cashier's limit; printed on receipts
+  and shown on the bill. Voiding gives the points back. A bill made offline that spent points keeps them even if the
+  balance goes below zero (warning). Partial returns do not adjust points. Treating points as a discount before GST
+  follows discounts recorded on the invoice; the business should confirm this with its accountant
 - ✅ GST rate slabs seeded as reference data with provenance; ⚠ `verified_on` NULL until checked against the official
   CBIC notification text (secondary sources reviewed 2026-12-03)
 
@@ -233,10 +243,11 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
 - ✅ Performance (`docs/PERFORMANCE.md`, `python -m app.scripts.perf`, `pytest -m perf`): bill save p50 20 ms /
   p95 26 ms; 4 counters on one store p95 86 ms at 56 bills/s; lookups ~7 ms; sync drain ~600 events/s (50 bills/s).
   Laptop + Docker only; large histories, real networks and small edge hardware not measured yet
-- 🟡 CI (`.github/workflows/ci.yml`): lint + mypy, tests on compose Postgres/Redis, backup + recovery drill,
+- ✅ CI (`.github/workflows/ci.yml`): lint + mypy, tests on compose Postgres/Redis, backup + recovery drill,
   pip-audit, both images (non-root + import check), promtool rule tests, Caddyfile, compose files from the example
-  env files, shellcheck. Validated with actionlint and every step's commands run locally; **never run on GitHub**
-  (nothing is pushed). `deploy.yml`: manual, approval-gated (GitHub environment), GHCR images, SSH: backup ->
+  env files, shellcheck. **Runs on GitHub** (Kunal-2301/DukaanIQ): all 7 jobs green on 2026-12-05 after one fix (the
+  root compose file required a `.env`). GitHub warns that actions/checkout@v4, setup-node@v4 and setup-uv@v6 run on
+  the deprecated Node 20; upgrade them when newer majors are confirmed. `deploy.yml`: manual, approval-gated (GitHub environment), GHCR images, SSH: backup ->
   migrate -> restart -> health check. Not exercised against a server. Web jobs: see Frontend
 - ✅ Demo environment (`python -m app.scripts.seed_demo --reset`, PROMPT §31): four `[DEMO]` businesses (momo & burger
   QSR, kirana, family restaurant, clothing & general retail) built through the real API in-process: catalogue,
@@ -290,7 +301,7 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   refresh replaced pages with an error, which also stopped the POS from starting offline (data now stays on screen
   under the error)
 - 🟡 Not done / not verified: the assistant and AI document reading UI were not exercised against a real model;
-  loyalty redemption is not implemented (points are only recorded); compliance catalogue editing and verification
+  compliance catalogue editing and verification
   are API-only; no accessibility audit and no measurements on low-end Android devices; PDF reports cannot show
   Devanagari; acceptance tests leave their `E2E …` businesses in the target database; on a local server every device
   comes through the same proxy, so the login rate limit is shared by the shop

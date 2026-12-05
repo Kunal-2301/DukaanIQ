@@ -91,6 +91,9 @@ def receipt_data(db: Session, sale: Sale) -> dict:
         ],
         "gross_amount": str(sale.gross_amount),
         "discount_total": str(sale.discount_total),
+        "offer_discount": str(q2(sum((Decimal(it.promotion_discount) for it in sale.items), ZERO))),
+        "loyalty_points_redeemed": sale.loyalty_points_redeemed,
+        "loyalty_discount": str(sale.loyalty_discount),
         "taxable_value": str(sale.taxable_value),
         "cgst": str(sale.cgst),
         "sgst": str(sale.sgst),
@@ -155,6 +158,10 @@ def text_receipt(d: dict, width_mm: int = 58) -> str:
     out.append("-" * w)
     if Decimal(d["discount_total"]):
         lr("Total discount", f"-{_money(d['discount_total'])}")
+        if Decimal(d.get("offer_discount", "0")):
+            lr("  of which offers", f"-{_money(d['offer_discount'])}")
+        if d.get("loyalty_points_redeemed"):
+            lr(f"  of which {d['loyalty_points_redeemed']} points", f"-{_money(d['loyalty_discount'])}")
     if d["document_type"] == "tax_invoice":
         lr("Taxable value", _money(d["taxable_value"]))
         for t in d["tax_summary"]:
@@ -233,6 +240,10 @@ def pdf_invoice(d: dict) -> bytes:
     )
     els += [Spacer(1, 3 * mm), t, Spacer(1, 3 * mm)]
     tot = [["Gross amount", _money(d["gross_amount"])], ["Discount", _money(d["discount_total"])]]
+    if Decimal(d.get("offer_discount", "0")):
+        tot.append(["  of which offers", _money(d["offer_discount"])])
+    if d.get("loyalty_points_redeemed"):
+        tot.append([f"  of which {d['loyalty_points_redeemed']} loyalty points", _money(d["loyalty_discount"])])
     if d["document_type"] == "tax_invoice":
         tot += [
             ["Taxable value", _money(d["taxable_value"])],

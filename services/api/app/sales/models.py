@@ -12,7 +12,7 @@ import uuid
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, IdMixin, Money, Qty, StoreMixin, TenantMixin, TimestampMixin, UnitCost, utcnow
@@ -42,7 +42,9 @@ class Sale(IdMixin, TenantMixin, StoreMixin, TimestampMixin, Base):
     restaurant_order_id: Mapped[uuid.UUID | None]
     sold_at: Mapped[dt.datetime]
     gross_amount: Mapped[Decimal] = mapped_column(Money, default=Z)  # sum(price*qty) as entered
-    discount_total: Mapped[Decimal] = mapped_column(Money, default=Z)
+    discount_total: Mapped[Decimal] = mapped_column(Money, default=Z)  # every discount, incl. offers and points
+    loyalty_points_redeemed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    loyalty_discount: Mapped[Decimal] = mapped_column(Money, default=Z, server_default="0")  # value of those points
     taxable_value: Mapped[Decimal] = mapped_column(Money, default=Z)  # net of discount, excl. GST
     cgst: Mapped[Decimal] = mapped_column(Money, default=Z)
     sgst: Mapped[Decimal] = mapped_column(Money, default=Z)
@@ -76,8 +78,9 @@ class SaleItem(IdMixin, TenantMixin, Base):
     qty: Mapped[Decimal] = mapped_column(Qty)
     unit_price: Mapped[Decimal] = mapped_column(Money)  # as charged (tax-inclusive if price_includes_tax)
     price_includes_tax: Mapped[bool] = mapped_column(Boolean, default=True)
-    discount_amount: Mapped[Decimal] = mapped_column(Money, default=Z)
+    discount_amount: Mapped[Decimal] = mapped_column(Money, default=Z)  # all of it: manual + offer + bill share
     promotion_id: Mapped[uuid.UUID | None]
+    promotion_discount: Mapped[Decimal] = mapped_column(Money, default=Z, server_default="0")  # the offer's part
     taxable_value: Mapped[Decimal] = mapped_column(Money, default=Z)
     tax_rate_code: Mapped[str | None] = mapped_column(String(30))
     tax_rate_pct: Mapped[Decimal] = mapped_column(Qty, default=Z)

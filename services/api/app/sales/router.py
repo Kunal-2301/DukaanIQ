@@ -24,6 +24,17 @@ def catalogue(sc: Create, db: DB) -> list[s.PosProductOut]:
     return service.pos_catalogue(db, sc.store)
 
 
+@router.get("/pos/offers", response_model=s.PosOffersOut)
+def pos_offers(sc: Create, db: DB) -> s.PosOffersOut:
+    return service.pos_offers(db, sc.store)
+
+
+@router.get("/pos/customer", response_model=s.PosCustomerOut)
+def pos_customer(sc: Create, db: DB, phone: Annotated[str, Query(pattern=r"^\+?[0-9]{10,13}$")]) -> s.PosCustomerOut:
+    """The customer with this phone number, with their points (for spending them on a bill). 404 when unknown."""
+    return s.PosCustomerOut.model_validate(service.pos_customer(db, sc.store, phone))
+
+
 @router.post("/sales", response_model=s.SaleCreatedOut, status_code=201)
 def create_sale(data: s.SaleIn, sc: Create, db: DB, response: Response) -> s.SaleCreatedOut:
     try:

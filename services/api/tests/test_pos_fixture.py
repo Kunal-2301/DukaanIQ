@@ -9,3 +9,12 @@ def test_pos_totals_fixture_matches_server_arithmetic():
     assert pos_totals_fixture.FIXTURE.read_text() == pos_totals_fixture.render(), (
         "Bill arithmetic changed: run `uv run python -m app.scripts.pos_totals_fixture`, then `npm test` in apps/web"
     )
+
+
+def test_pos_promotions_fixture_matches_server_engine():
+    from app.scripts import pos_promotions_fixture
+
+    assert pos_promotions_fixture.FIXTURE.exists(), "run: uv run python -m app.scripts.pos_promotions_fixture"
+    assert pos_promotions_fixture.FIXTURE.read_text() == pos_promotions_fixture.render(), (
+        "Offer rules changed: run `uv run python -m app.scripts.pos_promotions_fixture`, then `npm test` in apps/web"
+    )

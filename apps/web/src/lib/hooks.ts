@@ -29,3 +29,15 @@ export function useHash(): [string, (h: string) => void] {
   }, []);
   return [hash, set];
 }
+
+/** The current minute (minutes since 1970), refreshed every 30 s: for prices that depend on the time of day. */
+export function useMinute(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      const id = setInterval(cb, 30_000);
+      return () => clearInterval(id);
+    },
+    () => Math.floor(Date.now() / 60_000),
+    () => 0,
+  );
+}

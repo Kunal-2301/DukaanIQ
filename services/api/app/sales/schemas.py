@@ -17,8 +17,9 @@ class SaleLineIn(Schema):
     qty: DecimalStr = Field(gt=0)
     unit_code: str | None = None
     unit_price: DecimalStr | None = Field(default=None, ge=0)  # override (validated against min price)
-    discount_amount: DecimalStr = Field(default=Decimal("0"), ge=0)
+    discount_amount: DecimalStr = Field(default=Decimal("0"), ge=0)  # manual: counts against the discount limit
     promotion_id: uuid.UUID | None = None
+    promotion_discount: DecimalStr = Field(default=Decimal("0"), ge=0)  # from the offer, at most what it gives
 
 
 class PaymentIn(Schema):
@@ -47,6 +48,7 @@ class SaleIn(Schema):
     place_of_supply_state: str | None = Field(default=None, pattern=r"^\d{2}$")
     channel: Literal["counter", "dine_in", "takeaway", "delivery"] = "counter"
     bill_discount_amount: DecimalStr = Field(default=Decimal("0"), ge=0)
+    loyalty_points_redeem: int = Field(default=0, ge=0, le=10_000_000)
     register_session_id: uuid.UUID | None = None
     device_id: str | None = Field(default=None, max_length=64)
     sold_at: dt.datetime | None = None
@@ -67,6 +69,8 @@ class SaleItemOut(Schema):
     qty: DecimalStr
     unit_price: DecimalStr
     discount_amount: DecimalStr
+    promotion_id: uuid.UUID | None = None
+    promotion_discount: DecimalStr = Decimal("0")
     taxable_value: DecimalStr
     tax_rate_pct: DecimalStr
     cgst: DecimalStr
@@ -104,6 +108,8 @@ class SaleOut(Schema):
     sold_at: dt.datetime
     gross_amount: DecimalStr
     discount_total: DecimalStr
+    loyalty_points_redeemed: int = 0
+    loyalty_discount: DecimalStr = Decimal("0")
     taxable_value: DecimalStr
     cgst: DecimalStr
     sgst: DecimalStr
@@ -234,3 +240,37 @@ class PosProductOut(Schema):
     is_weighed: bool
     stock_qty: DecimalStr | None
     variant_attributes: dict[str, Any]
+
+
+class PosOfferOut(Schema):
+    id: uuid.UUID
+    name: str
+    kind: str
+    rules: dict[str, Any]
+    store_id: uuid.UUID | None
+    starts_on: dt.date | None
+    ends_on: dt.date | None
+    days_of_week: list[int] | None
+    start_hour: int | None
+    end_hour: int | None
+
+
+class PosLoyaltyOut(Schema):
+    enabled: bool
+    points_per_100: int
+    rupee_value_per_point: DecimalStr
+
+
+class PosOffersOut(Schema):
+    """What the counter needs to price offers and points offline: running and scheduled offers for this store."""
+
+    offers: list[PosOfferOut]
+    loyalty: PosLoyaltyOut
+    timezone: str
+
+
+class PosCustomerOut(Schema):
+    id: uuid.UUID
+    name: str | None
+    phone: str | None
+    loyalty_points: int

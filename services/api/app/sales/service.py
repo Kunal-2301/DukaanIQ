@@ -14,6 +14,7 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
@@ -33,6 +34,8 @@ from app.organisations.models import Organisation, Store
 from app.organisations.service import next_document_number
 from app.products.models import Product
 from app.products.units import to_stock_qty, validate_fraction
+from app.promotions import engine as offers
+from app.promotions.models import Promotion
 from app.recipes import service as recipes
 from app.sales import schemas as s
 from app.sales.models import (
@@ -50,6 +53,7 @@ from app.sync.guard import assert_store_writable
 from app.tax import service as tax
 
 MAX_BACKDATE = dt.timedelta(days=30)
+OFFER_GRACE = dt.timedelta(minutes=15)  # a bill started just before an offer ended keeps it
 
 
 @dataclass
@@ -59,7 +63,8 @@ class _Line:
     unit_code: str
     unit_price: Decimal
     gross: Decimal
-    discount: Decimal
+    discount: Decimal  # manual line discount, then every discount once the bill-level ones are shared out
+    promo: Decimal  # the part that comes from an offer
     rate_code: str | None
     rate_pct: Decimal
     cess_pct: Decimal
@@ -134,7 +139,9 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
         if p.min_selling_price is not None and price < Decimal(p.min_selling_price):
             needs_override = True
         gross = q2(price * Decimal(li.qty))
-        if li.discount_amount > gross:
+        if li.promotion_discount and not li.promotion_id:
+            raise ValidationFailed(f"The offer discount on {p.name} does not say which offer it comes from")
+        if li.discount_amount + li.promotion_discount > gross:
             raise ValidationFailed(f"Discount on {p.name} exceeds the line amount")
         rate = tax.resolve_rate(db, org_id, p.tax_rate_code, sold_at.date()) if tctx.collects_gst else None
         if tctx.collects_gst and p.tax_rate_code and rate is None:
@@ -146,22 +153,39 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
                 unit,
                 price,
                 gross,
-                q2(li.discount_amount),
+                q2(li.discount_amount + li.promotion_discount),
+                q2(li.promotion_discount),
                 p.tax_rate_code,
                 Decimal(rate.rate_pct) if rate else ZERO,
                 Decimal(rate.cess_pct) if rate else ZERO,
             )
         )
 
+    _check_offers(db, org, store, data, lines, sold_at)
     gross_total = sum((ln.gross for ln in lines), ZERO)
-    bill_disc = _allocate(q2(data.bill_discount_amount), [ln.gross - ln.discount for ln in lines])
+    manual_total = q2(sum((Decimal(li.discount_amount) for li in data.lines), ZERO) + data.bill_discount_amount)
+
+    # ---- customer (before the totals: points they spend come off the bill)
+    cust: Customer | None = None
+    if data.customer_id:
+        cust = customers.get_customer(db, org_id, data.customer_id)
+    elif data.customer_phone:
+        cust = customers.find_or_create(db, org_id, data.customer_phone, data.customer_name)
+    points_value = ZERO
+    if data.loyalty_points_redeem:
+        points_value = _redeem_value(db, org_id, cust, data, warnings)
+        if points_value > sum((ln.gross - ln.discount for ln in lines), ZERO) - data.bill_discount_amount:
+            raise ValidationFailed("The points are worth more than the bill", code="loyalty_exceeds_bill")
+
+    # bill discount and points are shared across the lines together (the device does the same)
+    bill_disc = _allocate(q2(data.bill_discount_amount) + points_value, [ln.gross - ln.discount for ln in lines])
     for ln, extra in zip(lines, bill_disc, strict=True):
         ln.discount += extra
         if ln.discount > ln.gross:
             raise ValidationFailed("Bill discount exceeds the bill amount")
     discount_total = sum((ln.discount for ln in lines), ZERO)
-    limit = ctx.limit_decimal("discount_max_percent")
-    if gross_total and limit is not None and discount_total / gross_total * 100 > limit:
+    limit = ctx.limit_decimal("discount_max_percent")  # offers and points are not the cashier's discount
+    if gross_total and limit is not None and manual_total / gross_total * 100 > limit:
         needs_override = True
     if needs_override and not ctx.has("sales.discount.override"):
         raise Forbidden(
@@ -215,6 +239,7 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
             price_includes_tax=ln.product.price_includes_tax,
             discount_amount=ln.discount,
             promotion_id=ln.inp.promotion_id,
+            promotion_discount=ln.promo,
             taxable_value=lt.taxable_value,
             tax_rate_code=ln.rate_code if tctx.collects_gst else None,
             tax_rate_pct=lt.rate_pct,
@@ -232,17 +257,12 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
     if cfg.round_off_bills:
         round_off = total.quantize(Decimal("1"), rounding=ROUND_HALF_UP) - total
     sale.gross_amount, sale.discount_total = q2(gross_total), q2(discount_total)
+    sale.loyalty_points_redeemed, sale.loyalty_discount = data.loyalty_points_redeem, points_value
     sale.taxable_value, sale.cgst, sale.sgst = totals["taxable_value"], totals["cgst"], totals["sgst"]
     sale.igst, sale.cess = totals["igst"], totals["cess"]
     sale.tax_total = q2(sale.cgst + sale.sgst + sale.igst + sale.cess)
     sale.round_off, sale.grand_total = q2(round_off), q2(total + round_off)
 
-    # ---- customer
-    cust: Customer | None = None
-    if data.customer_id:
-        cust = customers.get_customer(db, org_id, data.customer_id)
-    elif data.customer_phone:
-        cust = customers.find_or_create(db, org_id, data.customer_phone, data.customer_name)
     if cust:
         sale.customer_id, sale.customer_name = cust.id, cust.name or data.customer_name
     else:
@@ -346,6 +366,8 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
 
     if cust:
         customers.record_visit(db, cust, sale.grand_total, sold_at)
+        if data.loyalty_points_redeem:
+            customers.redeem_points(db, org_id, cust, sale.id, data.loyalty_points_redeem)
         customers.earn_points(db, org_id, cust, sale.id, sale.grand_total)
         credit = sum((Decimal(p.amount) for p in payments if p.method == "credit"), ZERO)
         if credit:
@@ -362,6 +384,75 @@ def _create_sale(db: Session, ctx: AuthContext, store: Store, data: s.SaleIn) ->
         )
     db.flush()
     return sale, False, warnings
+
+
+def _check_offers(
+    db: Session, org: Organisation, store: Store, data: s.SaleIn, lines: list[_Line], sold_at: dt.datetime
+) -> None:
+    """Offer discounts come from the device (it prices bills offline too). Each offer may take off at most what its
+    rules give on this bill; a bill made online must also fall while the offer runs at this store. A bill made offline
+    keeps the offer it was printed with, even if the offer has been paused since."""
+    claimed: defaultdict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
+    for ln in lines:
+        if ln.promo and ln.inp.promotion_id:
+            claimed[ln.inp.promotion_id] += ln.promo
+    if not claimed:
+        return
+    promos = {p.id: p for p in db.scalars(select(Promotion).where(Promotion.org_id == org.id, Promotion.id.in_(claimed)))}
+    items = [
+        offers.Item(str(ln.product.id), str(ln.product.category_id or ""), ln.unit_price, Decimal(ln.inp.qty))
+        for ln in lines
+    ]
+    local = sold_at.astimezone(ZoneInfo(org.timezone or "Asia/Kolkata"))
+    for pid, amount in claimed.items():
+        p = promos.get(pid)
+        if not p:
+            raise NotFound("Offer not found", details={"promotion_id": str(pid)})
+        if data.origin == "online" and not any(
+            offers.is_running(
+                status=p.status,
+                store_id=str(p.store_id) if p.store_id else None,
+                starts_on=p.starts_on,
+                ends_on=p.ends_on,
+                days_of_week=p.days_of_week,
+                start_hour=p.start_hour,
+                end_hour=p.end_hour,
+                at_store=str(store.id),
+                local=t,
+            )
+            for t in (local, local - OFFER_GRACE)
+        ):
+            raise ValidationFailed(f"The offer {p.name} is not running now", code="promotion_not_running")
+        allowed = sum(offers.line_discounts(offers.Offer(str(p.id), p.kind, p.rules), items).values(), ZERO)
+        if amount > allowed:
+            raise ValidationFailed(
+                f"The discount for {p.name} is more than the offer gives (₹{q2(allowed)})",
+                code="promotion_discount_too_large",
+                details={"promotion_id": str(pid), "allowed": str(q2(allowed))},
+            )
+
+
+def _redeem_value(db: Session, org_id: uuid.UUID, cust: Customer | None, data: s.SaleIn, warnings: list[str]) -> Decimal:
+    """Rupee value of the points spent on this bill. Online, the customer must have them (the row is locked so two
+    counters cannot spend the same points); a bill made offline is kept even if the balance goes below zero."""
+    if not cust:
+        raise ValidationFailed("Spending points needs the customer's phone number", code="loyalty_customer_required")
+    cfg = customers.loyalty_settings(db, org_id)
+    offline = data.origin != "online"
+    if not cfg["enabled"]:
+        if not offline:
+            raise ValidationFailed("Loyalty points are switched off for this business", code="loyalty_disabled")
+        warnings.append("Points were spent on a bill made offline after loyalty was switched off")
+    db.refresh(cust, with_for_update=True)
+    if data.loyalty_points_redeem > cust.loyalty_points:
+        if not offline:
+            raise ValidationFailed(
+                f"The customer has {cust.loyalty_points} points",
+                code="loyalty_insufficient_points",
+                details={"balance": cust.loyalty_points},
+            )
+        warnings.append("The customer spent more points than they had; their balance is now below zero")
+    return q2(Decimal(data.loyalty_points_redeem) * Decimal(str(cfg["rupee_value_per_point"])))
 
 
 def get_sale(db: Session, org_id: uuid.UUID, sale_id: uuid.UUID) -> Sale:
@@ -785,6 +876,42 @@ def daily_summary(db: Session, store: Store, day: dt.date, tz: str) -> dict:
         "basis": "Net sales = taxable value of bills (after discounts, excl. GST) minus returns. Gross profit = "
         "net sales - cost of goods (moving average cost). Operating expenses are not included here.",
     }
+
+
+def pos_offers(db: Session, store: Store) -> s.PosOffersOut:
+    """Active offers for this store that have not ended (the device checks days and hours itself), and the loyalty
+    rules. Cached on the device so offers and points are priced the same way offline."""
+    org = db.get(Organisation, store.org_id)
+    assert org is not None
+    tz = org.timezone or "Asia/Kolkata"
+    today = dt.datetime.now(ZoneInfo(tz)).date()
+    rows = db.scalars(
+        select(Promotion)
+        .where(
+            Promotion.org_id == store.org_id,
+            Promotion.status == "active",
+            (Promotion.store_id.is_(None)) | (Promotion.store_id == store.id),
+            (Promotion.ends_on.is_(None)) | (Promotion.ends_on >= today),
+        )
+        .order_by(Promotion.id)
+    ).all()
+    cfg = customers.loyalty_settings(db, store.org_id)
+    return s.PosOffersOut(
+        offers=[s.PosOfferOut.model_validate(p) for p in rows],
+        loyalty=s.PosLoyaltyOut(
+            enabled=bool(cfg["enabled"]),
+            points_per_100=int(cfg["points_per_100"]),
+            rupee_value_per_point=Decimal(str(cfg["rupee_value_per_point"])),
+        ),
+        timezone=tz,
+    )
+
+
+def pos_customer(db: Session, store: Store, phone: str) -> Customer:
+    c = db.scalar(select(Customer).where(Customer.org_id == store.org_id, Customer.phone == phone))
+    if not c:
+        raise NotFound("No customer with this phone number", code="customer_not_found")
+    return c
 
 
 def pos_catalogue(db: Session, store: Store) -> list[s.PosProductOut]:

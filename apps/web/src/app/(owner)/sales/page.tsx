@@ -14,7 +14,18 @@ import { divRound, paiseToString, toScaled } from "@/lib/pos/totals";
 import { printText } from "@/lib/print";
 
 type SaleRow = { id: string; bill_number: string; status: string; channel: string; sold_at: string; grand_total: string; customer_name: string | null; document_type: string; payment_methods: string[] };
-type Item = { id: string; name: string; unit_code: string; qty: string; unit_price: string; discount_amount: string; tax_rate_pct: string; line_total: string; returned_qty: string };
+type Item = {
+  id: string;
+  name: string;
+  unit_code: string;
+  qty: string;
+  unit_price: string;
+  discount_amount: string;
+  promotion_discount: string;
+  tax_rate_pct: string;
+  line_total: string;
+  returned_qty: string;
+};
 type Sale = {
   id: string;
   bill_number: string;
@@ -26,6 +37,8 @@ type Sale = {
   sold_at: string;
   gross_amount: string;
   discount_total: string;
+  loyalty_points_redeemed: number;
+  loyalty_discount: string;
   taxable_value: string;
   cgst: string;
   sgst: string;
@@ -241,6 +254,20 @@ function SaleDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 <>
                   <dt className="text-muted">{t("pos.discount")}</dt>
                   <dd className="text-right tnum">−{money(s.discount_total, true)}</dd>
+                </>
+              ) : null}
+              {s.items.some((i) => Number(i.promotion_discount) > 0) ? (
+                <>
+                  <dt className="pl-3 text-muted">{t("sales.ofWhichOffers")}</dt>
+                  <dd className="text-right tnum">
+                    −{money(s.items.reduce((a, i) => a + Number(i.promotion_discount), 0).toFixed(2), true)}
+                  </dd>
+                </>
+              ) : null}
+              {s.loyalty_points_redeemed ? (
+                <>
+                  <dt className="pl-3 text-muted">{t("sales.ofWhichPoints", { points: s.loyalty_points_redeemed })}</dt>
+                  <dd className="text-right tnum">−{money(s.loyalty_discount, true)}</dd>
                 </>
               ) : null}
               <dt className="text-muted">{t("sales.taxable")}</dt>

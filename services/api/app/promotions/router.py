@@ -1,5 +1,6 @@
 """Promotions: owner-created or recommendation-drafted offers. Activation is always an explicit, audited owner
-action. Discounts are applied at the POS as line discounts referencing the promotion id."""
+action. Running offers are applied by the POS itself (app/promotions/engine.py, mirrored on the device); the sale
+records each line's offer and the part of its discount that came from it."""
 
 import datetime as dt
 import uuid
@@ -65,10 +66,21 @@ def list_promotions(ctx: OrgAuth, db: DB, status: str | None = None) -> list[dic
     return [_out(p) for p in db.scalars(q.order_by(Promotion.created_at.desc()))]
 
 
+def _check_rules(data: PromotionIn) -> None:
+    r = data.rules
+    if data.kind == "percent_off" and not 0 < float(r.get("percent", 0)) <= 90:
+        raise ValidationFailed("percent must be between 0 and 90")
+    if data.kind == "flat_off" and not float(r.get("amount", 0)) > 0:
+        raise ValidationFailed("amount (off each unit) must be more than 0")
+    if data.kind == "combo_price" and (len(set(r.get("product_ids") or [])) < 2 or not float(r.get("combo_price", 0)) > 0):
+        raise ValidationFailed("A combo needs at least two products and a price")
+    if data.kind == "bogo" and not r.get("product_id"):
+        raise ValidationFailed("Choose the product to buy (product_id)")
+
+
 @router.post("", status_code=201)
 def create(data: PromotionIn, ctx: Manage, db: DB) -> dict:
-    if data.kind == "percent_off" and not 0 < float(data.rules.get("percent", 0)) <= 90:
-        raise ValidationFailed("percent must be between 0 and 90")
+    _check_rules(data)
     p = Promotion(org_id=ctx.require_org(), status="draft", **data.model_dump())
     db.add(p)
     db.commit()

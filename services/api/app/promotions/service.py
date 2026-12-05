@@ -1,6 +1,6 @@
 """Promotion results observed in recorded sales (shared by the promotions API and the recommendation impact report)."""
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.promotions.models import Promotion
@@ -13,12 +13,18 @@ OBSERVED_NOTE = (
 
 
 def observed_performance(db: Session, p: Promotion) -> dict:
-    """Bills, units, discount, net sales, cost and contribution on non-voided lines that carry this promotion."""
+    """Bills, units, the offer's discount, net sales, cost and contribution on non-voided lines that carry it."""
     bills, qty, disc, net, cost = db.execute(
         select(
             func.count(func.distinct(SaleItem.sale_id)),
             func.coalesce(func.sum(SaleItem.qty), 0),
-            func.coalesce(func.sum(SaleItem.discount_amount), 0),
+            # bills priced by the counter carry the offer's own part; older bills only the line discount
+            func.coalesce(
+                func.sum(
+                    case((SaleItem.promotion_discount > 0, SaleItem.promotion_discount), else_=SaleItem.discount_amount)
+                ),
+                0,
+            ),
             func.coalesce(func.sum(SaleItem.taxable_value), 0),
             func.coalesce(func.sum(SaleItem.cost_total), 0),
         )

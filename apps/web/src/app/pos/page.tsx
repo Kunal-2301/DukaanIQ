@@ -18,6 +18,7 @@ import {
   Search,
   Smartphone,
   SplitSquareHorizontal,
+  Star,
   Trash2,
   User,
   Wifi,
@@ -27,22 +28,27 @@ import { Badge, Button, Dialog, Field, Input, Select, cx } from "@/components/ui
 import { ApiError, api, get, post } from "@/lib/api";
 import { AuthGate, signOut, useCan, useOrg } from "@/lib/auth";
 import { dateTime, money } from "@/lib/format";
-import { useResetOn } from "@/lib/hooks";
+import { useMinute, useResetOn } from "@/lib/hooks";
 import { LANGS, useI18n, useT } from "@/lib/i18n";
 import { printText } from "@/lib/print";
 import { session } from "@/lib/session";
 import {
   loadCached,
+  maxPoints,
+  offersFor,
   offlineReceipt,
+  pointsValue,
   priceBill,
   refresh,
   submitBill,
   syncOutbox,
+  type AppliedOffer,
   type BillInput,
   type CartLine,
   type Channel,
   type Payment,
   type PosData,
+  type PosLoyalty,
   type PosProduct,
   type SaleOut,
 } from "@/lib/pos/engine";
@@ -155,7 +161,11 @@ function Pos() {
   const [discount, setDiscount] = useState("0");
   const [picked, setChannel] = useState<Channel | null>(null);
   const [customer, setCustomer] = useState<{ phone: string; name: string }>({ phone: "", name: "" });
-  const [dialog, setDialog] = useState<null | "pay" | "discount" | "customer" | "outbox" | "register" | "bill" | { qty: number }>(null);
+  const [member, setMember] = useState<{ phone: string; points: number } | null>(null); // points looked up online
+  const [points, setPoints] = useState(0);
+  const [dialog, setDialog] = useState<
+    null | "pay" | "discount" | "customer" | "points" | "outbox" | "register" | "bill" | { qty: number }
+  >(null);
   const [result, setResult] = useState<null | { res: Awaited<ReturnType<typeof submitBill>>; bill: BillInput; receipt?: string }>(null);
 
   const channels = CHANNELS[org?.business_type ?? "qsr"] ?? CHANNELS.qsr;
@@ -173,7 +183,30 @@ function Pos() {
     return () => clearInterval(id);
   }, [online]);
 
-  const priced = useMemo(() => priceBill(cart, pos.data?.tax, discount), [cart, pos.data?.tax, discount]);
+  // running offers apply by themselves (re-checked every minute: happy hours start and end)
+  const minute = useMinute();
+  const offers = useMemo(() => offersFor(cart, pos.data, new Date(minute * 60_000)), [cart, pos.data, minute]);
+  const loyalty = pos.data?.offers?.loyalty;
+  const beforePoints = useMemo(() => priceBill(cart, pos.data?.tax, discount, offers), [cart, pos.data?.tax, discount, offers]);
+  // points need the server (it checks and locks the balance), so they are offered only online
+  const balance = online && member && member.phone === customer.phone ? member.points : null;
+  const pointsMax = balance !== null ? maxPoints(balance, loyalty, beforePoints) : 0;
+  const usedPoints = Math.min(points, pointsMax);
+  const pointsPaise = pointsValue(usedPoints, loyalty);
+  const priced = useMemo(
+    () => priceBill(cart, pos.data?.tax, discount, offers, pointsPaise),
+    [cart, pos.data?.tax, discount, offers, pointsPaise],
+  );
+
+  const lookUp = (phone: string) => {
+    setMember(null);
+    setPoints(0);
+    if (!phone || !online || !loyalty?.enabled) return;
+    get<{ loyalty_points: number }>("/pos/customer", { phone }).then(
+      (c) => setMember({ phone, points: c.loyalty_points }),
+      (e: unknown) => setMember(e instanceof ApiError && e.status === 404 ? { phone, points: 0 } : null),
+    );
+  };
 
   const add = useCallback((p: PosProduct, qty = "1") => {
     setCart((c) => {
@@ -191,6 +224,8 @@ function Pos() {
     setCart([]);
     setDiscount("0");
     setCustomer({ phone: "", name: "" });
+    setMember(null);
+    setPoints(0);
     setChannel(null);
   };
 
@@ -207,6 +242,11 @@ function Pos() {
     <BillPanel
       cart={cart}
       priced={priced}
+      offers={offers}
+      points={usedPoints}
+      pointsPaise={pointsPaise}
+      balance={loyalty?.enabled ? balance : null}
+      onPoints={pointsMax > 0 ? () => setDialog("points") : undefined}
       discount={discount}
       channel={channel}
       channels={channels}
@@ -276,6 +316,8 @@ function Pos() {
                 lines: cart,
                 payments,
                 billDiscount: discount,
+                offers,
+                points: usedPoints,
                 channel,
                 customer: customer.phone ? customer : undefined,
                 registerSessionId: localStorage.getItem(`diq.rs.${storeId}`),
@@ -303,6 +345,19 @@ function Pos() {
             onClose={() => setDialog(null)}
             onSave={(c) => {
               setCustomer(c);
+              if (c.phone !== member?.phone) lookUp(c.phone);
+              setDialog(null);
+            }}
+          />
+          <PointsDialog
+            open={dialog === "points"}
+            balance={balance ?? 0}
+            max={pointsMax}
+            value={usedPoints}
+            loyalty={loyalty}
+            onClose={() => setDialog(null)}
+            onSave={(n) => {
+              setPoints(n);
               setDialog(null);
             }}
           />
@@ -569,6 +624,11 @@ function ProductPane({
 function BillPanel({
   cart,
   priced,
+  offers,
+  points,
+  pointsPaise,
+  balance,
+  onPoints,
   discount,
   channel,
   channels,
@@ -584,6 +644,11 @@ function BillPanel({
 }: {
   cart: CartLine[];
   priced: ReturnType<typeof priceBill>;
+  offers: AppliedOffer[];
+  points: number;
+  pointsPaise: bigint;
+  balance: number | null; // the customer's points, when known
+  onPoints?: () => void; // absent when no points can be used on this bill
   discount: string;
   channel: Channel;
   channels: Channel[];
@@ -598,6 +663,8 @@ function BillPanel({
   onCharge: () => void;
 }) {
   const t = useT();
+  const offered = offers.reduce((a, o) => a + (o?.amount ?? 0n), 0n);
+  const manual = priced.discount - offered - pointsPaise;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b border-rule px-3 py-2">
@@ -636,6 +703,11 @@ function BillPanel({
                     {money(l.product.selling_price, true)}
                     {l.product.is_weighed ? `/${l.product.unit_code}` : ""}
                   </p>
+                  {offers[i] ? (
+                    <p className="truncate text-xs text-leaf">
+                      {offers[i]!.name} <span className="tnum">−{rupees(offers[i]!.amount)}</span>
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex items-center rounded-[var(--radius-ctl)] border border-rule bg-paper">
                   <button
@@ -669,19 +741,38 @@ function BillPanel({
 
       <div className="border-t border-rule px-3 pb-3 pt-2">
         <div className="mb-2 flex gap-2">
-          <Button size="sm" variant="ghost" onClick={onCustomer} className="flex-1 justify-start">
+          <Button size="sm" variant="ghost" onClick={onCustomer} className="min-w-0 flex-1 justify-start">
             <User className="size-4" />
             <span className="truncate">{customer.phone ? customer.name || customer.phone : t("pos.addCustomer")}</span>
+            {balance !== null && customer.phone ? <span className="shrink-0 text-xs text-muted tnum">{t("pos.pointsBalance", { points: balance })}</span> : null}
           </Button>
+          {onPoints ? (
+            <Button size="sm" variant="ghost" onClick={onPoints}>
+              <Star className="size-4" />
+              {points ? t("pos.pointsUsed", { points }) : t("pos.usePoints")}
+            </Button>
+          ) : null}
           <Button size="sm" variant="ghost" onClick={onDiscount} disabled={!cart.length}>
             {Number(discount) > 0 ? t("pos.discountAmount", { amount: money(discount, true) }) : t("pos.addDiscount")}
           </Button>
         </div>
         <dl className="space-y-0.5 text-sm">
-          {priced.discount > 0n ? (
+          {offered > 0n ? (
+            <div className="flex justify-between text-leaf">
+              <dt>{t("pos.offers")}</dt>
+              <dd className="tnum">−{rupees(offered)}</dd>
+            </div>
+          ) : null}
+          {pointsPaise > 0n ? (
+            <div className="flex justify-between text-muted">
+              <dt>{t("pos.pointsLine", { points })}</dt>
+              <dd className="tnum">−{rupees(pointsPaise)}</dd>
+            </div>
+          ) : null}
+          {manual > 0n ? (
             <div className="flex justify-between text-muted">
               <dt>{t("pos.discount")}</dt>
-              <dd className="tnum">−{rupees(priced.discount)}</dd>
+              <dd className="tnum">−{rupees(manual)}</dd>
             </div>
           ) : null}
           {gstRegular && priced.tax > 0n ? (
@@ -987,6 +1078,57 @@ function CustomerDialog({
         </Field>
         <Field label={t("pos.customerName")}>{(id) => <Input id={id} value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} />}</Field>
       </div>
+    </Dialog>
+  );
+}
+
+function PointsDialog({
+  open,
+  balance,
+  max,
+  value,
+  loyalty,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  balance: number;
+  max: number;
+  value: number;
+  loyalty: PosLoyalty | undefined;
+  onClose: () => void;
+  onSave: (points: number) => void;
+}) {
+  const t = useT();
+  const [v, setV] = useState("");
+  useResetOn(open, () => {
+    if (open) setV(String(value || max));
+  });
+  const n = Number(v || "0");
+  const tooMany = n > max;
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t("pos.pointsTitle")}
+      footer={
+        <>
+          <Button onClick={() => onSave(0)}>{t("pos.pointsNone")}</Button>
+          <Button variant="primary" disabled={tooMany || !Number.isInteger(n)} onClick={() => onSave(n)}>
+            {t("common.apply")}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-sm text-muted">{t("pos.pointsHint", { balance, max })}</p>
+      <Field label={t("pos.pointsToUse")}>
+        {(id) => (
+          <Input id={id} inputMode="numeric" autoFocus value={v} onChange={(e) => setV(e.target.value.replace(/\D/g, ""))} className="h-12 text-lg tnum" />
+        )}
+      </Field>
+      <p className={cx("mt-2 text-sm", tooMany ? "text-khata" : "text-muted")}>
+        {tooMany ? t("pos.pointsTooMany", { max }) : t("pos.pointsValue", { amount: rupees(pointsValue(n, loyalty)) })}
+      </p>
     </Dialog>
   );
 }

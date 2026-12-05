@@ -6,7 +6,8 @@ import { createStore, get as idbGet, set as idbSet } from "idb-keyval";
 import { ApiError, get, post } from "@/lib/api";
 import { session } from "@/lib/session";
 import { classify, enqueue, flush, type QueuedSale, type SendResult } from "./queue";
-import { computeBill, paiseToString, type BillResult, type TaxSetup } from "./totals";
+import { applyOffers, isRunning, localTime } from "./promotions";
+import { computeBill, divRound, paiseToString, toScaled, type BillResult, type TaxSetup } from "./totals";
 
 export type PosProduct = {
   id: string;
@@ -37,11 +38,26 @@ export type TaxConfig = {
   document_title: string;
 };
 export type PosStore = { id: string; name: string; code: string; bill_prefix: string; state_code: string | null };
+export type PosOffer = {
+  id: string;
+  name: string;
+  kind: string;
+  rules: Record<string, unknown>;
+  store_id: string | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  days_of_week: number[] | null;
+  start_hour: number | null;
+  end_hour: number | null;
+};
+export type PosLoyalty = { enabled: boolean; points_per_100: number; rupee_value_per_point: string };
+export type PosOffers = { offers: PosOffer[]; loyalty: PosLoyalty; timezone: string };
 export type PosData = {
   catalogue: PosProduct[];
   categories: Category[];
   tax: TaxConfig;
   store: PosStore;
+  offers?: PosOffers; // absent in copies saved before offers existed
   fetched_at: string;
 };
 
@@ -59,15 +75,16 @@ export async function loadCached(orgId: string, storeId: string): Promise<PosDat
 
 /** Fetch the counter's data from the server and keep a copy on the device. */
 export async function refresh(orgId: string, storeId: string): Promise<PosData> {
-  const [catalogue, categories, tax, stores] = await Promise.all([
+  const [catalogue, categories, tax, stores, offers] = await Promise.all([
     get<PosProduct[]>("/pos/catalogue"),
     get<Category[]>("/categories"),
     get<TaxConfig>("/tax/config", undefined, { noStore: true }),
     get<PosStore[]>("/stores", undefined, { noStore: true }),
+    get<PosOffers>("/pos/offers", undefined, { noStore: true }),
   ]);
   const store = stores.find((s) => s.id === storeId);
   if (!store) throw new ApiError(404, "store_not_found", "Store not found");
-  const data: PosData = { catalogue, categories, tax, store, fetched_at: new Date().toISOString() };
+  const data: PosData = { catalogue, categories, tax, store, offers, fetched_at: new Date().toISOString() };
   await idbSet(key(orgId, storeId), data, cache()).catch(() => undefined);
   return data;
 }
@@ -113,21 +130,61 @@ export function taxSetup(tax: TaxConfig | undefined): TaxSetup {
   return { gstStatus: tax?.gst_status ?? "unknown", intraState: true, roundOffBills: tax?.round_off_bills ?? true };
 }
 
-export function priceBill(lines: CartLine[], tax: TaxConfig | undefined, billDiscount: string): BillResult {
+/** The offer each line gets: running offers at this store at this moment (business time), applied by the same rules
+ *  as the server's. Works offline from the device's copy. */
+export type AppliedOffer = { offerId: string; name: string; amount: bigint } | null;
+
+export function offersFor(lines: CartLine[], data: PosData | undefined, at: Date): AppliedOffer[] {
+  const o = data?.offers;
+  if (!data || !o?.offers.length || !lines.length) return lines.map(() => null);
+  const local = localTime(at, o.timezone);
+  const running = o.offers.filter((x) => isRunning(x, data.store.id, local));
+  const names = new Map(running.map((x) => [x.id, x.name]));
+  return applyOffers(
+    running.map((x) => ({ id: x.id, kind: x.kind, rules: x.rules })),
+    lines.map((l) => ({ productId: l.product.id, categoryId: l.product.category_id, unitPrice: l.product.selling_price, qty: l.qty })),
+  ).map((r) => (r ? { offerId: r.offerId, name: names.get(r.offerId) ?? "", amount: r.amount } : null));
+}
+
+/** Paise that this many points take off (points x value per point, to the paisa, as the server rounds it). */
+export function pointsValue(points: number, loyalty: PosLoyalty | undefined): bigint {
+  if (!loyalty?.enabled || points <= 0) return 0n;
+  return divRound(BigInt(points) * toScaled(loyalty.rupee_value_per_point, 6), 10_000n);
+}
+
+/** Most points a bill can take: the customer's balance, and no more than the bill is worth after other discounts. */
+export function maxPoints(balance: number, loyalty: PosLoyalty | undefined, priced: BillResult): number {
+  if (!loyalty?.enabled || balance <= 0) return 0;
+  const per = toScaled(loyalty.rupee_value_per_point, 6);
+  if (per <= 0n) return 0;
+  const left = priced.lines.reduce((a, l) => a + l.gross - l.discount, 0n);
+  const fit = (left * 10_000n) / per;
+  return Number(fit < BigInt(balance) ? fit : BigInt(balance));
+}
+
+export function priceBill(
+  lines: CartLine[],
+  tax: TaxConfig | undefined,
+  billDiscount: string,
+  offers: AppliedOffer[] = [],
+  pointsPaise = 0n,
+): BillResult {
   return computeBill(
     taxSetup(tax),
-    lines.map((l) => {
+    lines.map((l, i) => {
       const total = l.product.tax_rate_pct ?? "0";
       const cess = l.product.cess_pct ?? "0";
       return {
         unitPrice: l.product.selling_price,
         qty: l.qty,
+        discountAmount: offers[i] ? paiseToString(offers[i]!.amount) : "0",
         ratePct: String(Number(total) - Number(cess)),
         cessPct: cess,
         priceIncludesTax: l.product.price_includes_tax,
       };
     }),
-    billDiscount || "0",
+    // the bill discount and the points are shared across the lines together, as on the server
+    paiseToString(toScaled(billDiscount || "0", 2) + pointsPaise),
   );
 }
 
@@ -135,6 +192,8 @@ export type BillInput = {
   lines: CartLine[];
   payments: Payment[];
   billDiscount: string;
+  offers?: AppliedOffer[];
+  points?: number; // loyalty points spent
   channel: Channel;
   customer?: { phone?: string; name?: string };
   registerSessionId?: string | null;
@@ -158,10 +217,14 @@ export type SubmitResult =
   | { kind: "saved"; sale: SaleOut }
   | { kind: "queued"; provisional: string; grandTotal: string; txn: string };
 
+function offerFields(o: AppliedOffer | undefined) {
+  return o ? { promotion_id: o.offerId, promotion_discount: paiseToString(o.amount) } : {};
+}
+
 function payload(b: BillInput, txn: string, soldAt: string) {
   return {
     client_txn_id: txn,
-    lines: b.lines.map((l) => ({ product_id: l.product.id, qty: l.qty })),
+    lines: b.lines.map((l, i) => ({ product_id: l.product.id, qty: l.qty, ...offerFields(b.offers?.[i]) })),
     payments: b.payments.map((p) => ({
       method: p.method,
       amount: p.amount,
@@ -169,6 +232,7 @@ function payload(b: BillInput, txn: string, soldAt: string) {
       ...(p.tendered_amount ? { tendered_amount: p.tendered_amount } : {}),
     })),
     bill_discount_amount: b.billDiscount || "0",
+    loyalty_points_redeem: b.points || 0,
     channel: b.channel,
     customer_phone: b.customer?.phone || null,
     customer_name: b.customer?.name || null,
@@ -198,14 +262,19 @@ export async function submitBill(b: BillInput, data: PosData, online: boolean): 
     }
   }
   const provisional = nextProvisionalNumber(data.store);
-  const priced = priceBill(b.lines, data.tax, b.billDiscount);
+  const priced = priceBill(b.lines, data.tax, b.billDiscount, b.offers, pointsValue(b.points ?? 0, data.offers?.loyalty));
   const item: QueuedSale = {
     client_txn_id: txn,
     org_id: session.orgId() ?? "",
     store_id: data.store.id,
     payload: {
       ...body,
-      lines: b.lines.map((l) => ({ product_id: l.product.id, qty: l.qty, unit_price: l.product.selling_price })),
+      lines: b.lines.map((l, i) => ({
+        product_id: l.product.id,
+        qty: l.qty,
+        unit_price: l.product.selling_price,
+        ...offerFields(b.offers?.[i]),
+      })),
       origin: "device_offline",
       provisional_bill_number: provisional,
     },
@@ -257,6 +326,10 @@ export function offlineReceipt(
   });
   out.push(rule);
   if (priced.discount > 0n) out.push(line("Discount", `-${paiseToString(priced.discount)}`));
+  const offered = (b.offers ?? []).reduce((a, o) => a + (o?.amount ?? 0n), 0n);
+  if (offered > 0n) out.push(line("  of which offers", `-${paiseToString(offered)}`));
+  const pts = pointsValue(b.points ?? 0, data.offers?.loyalty);
+  if (pts > 0n) out.push(line(`  of which ${b.points} points`, `-${paiseToString(pts)}`));
   if (priced.tax > 0n) out.push(line("GST incl.", paiseToString(priced.tax)));
   if (priced.roundOff !== 0n) out.push(line("Round off", paiseToString(priced.roundOff)));
   out.push(line("TOTAL", `Rs ${paiseToString(priced.grandTotal)}`));

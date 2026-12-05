@@ -108,6 +108,12 @@ def earn_points(db: Session, org_id: uuid.UUID, c: Customer, sale_id: uuid.UUID,
     return pts
 
 
+def redeem_points(db: Session, org_id: uuid.UUID, c: Customer, sale_id: uuid.UUID, points: int) -> None:
+    """Points spent on a bill (their value is a discount on that bill). Voiding the bill gives them back."""
+    db.add(LoyaltyEntry(org_id=org_id, customer_id=c.id, sale_id=sale_id, points=-points, reason="redeem"))
+    c.loyalty_points -= points
+
+
 def reverse_points(db: Session, org_id: uuid.UUID, c: Customer, sale_id: uuid.UUID) -> None:
     earned = (
         db.scalar(

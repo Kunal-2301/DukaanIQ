@@ -98,6 +98,9 @@ E2E_BASE_URL=http://localhost:3020 E2E_ADMIN_EMAIL=<super admin> npx playwright 
   developer's keys/prices/limits never reach tests. Tests replace the LLM with `set_provider_override(...)`. Wire-level provider
   tests (`test_copilot.py::Wire`) patch `httpx.Client.send` AND `httpx2.Client.send` (the Anthropic/OpenAI SDKs use
   httpx2); unknown hosts fail the test, `testserver` passes through.
+- Offers: `app/promotions/engine.py` and `apps/web/src/lib/pos/promotions.ts` must agree to the paisa. After changing
+  either, run `uv run python -m app.scripts.pos_promotions_fixture` (regenerates the fixture; `test_pos_fixture.py`
+  fails otherwise) and `npx vitest run` in apps/web. Same pattern as `pos_totals_fixture` for bill totals.
 - Reports: kinds in `app/reports/router.py` (`KINDS` -> permission); forecast/impact rows in
   `app/intelligence/reporting.py`. PDF uses built-in Helvetica: no ₹ (rendered as "Rs") and no Devanagari.
 - Strict tool schemas: no min/max/length/pattern/default keys (see `tools._strict`).
@@ -133,6 +136,7 @@ E2E_BASE_URL=http://localhost:3020 E2E_ADMIN_EMAIL=<super admin> npx playwright 
   `admin.dev@example.com` / `Demo-Passw0rd!` (created by me in the dev DB only).
 
 ## Workflow rules
-- Update `docs/IMPLEMENTATION_STATUS.md` + commit after each phase (git configured locally; never push).
+- Update `docs/IMPLEMENTATION_STATUS.md` + commit after each phase. Push to `origin main` (GitHub, public repo,
+  runs CI) only when the user asks; check `gh run list` afterwards.
 - Commit messages end with: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 - Don't claim a feature works unless a test or manual run proved it. Record limitations honestly.
