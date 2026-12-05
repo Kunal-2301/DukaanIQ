@@ -78,3 +78,18 @@ test("platform admin handles support, plans, subscriptions and licences", async 
   await expect(page.getByRole("cell", { name: "Licence issued" }).first()).toBeVisible();
   await expect(page.getByRole("cell", { name: "Plan created" }).first()).toBeVisible();
 });
+
+test("a business account opening platform admin is told why and can switch accounts", async ({ page }) => {
+  const shop = await newBusiness(page);
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "Platform admin is for the DukaanIQ team" })).toBeVisible();
+  await expect(page.getByText(`You are signed in as ${shop.email}`)).toBeVisible();
+  await page.getByRole("button", { name: "Sign in with another account" }).click();
+  await page.waitForURL(/\/login\?next=%2Fadmin/);
+  test.skip(!ADMIN, "set E2E_ADMIN_EMAIL to a super admin account to check the way back in");
+  await page.getByLabel("Email").fill(ADMIN!);
+  await page.getByLabel("Password").fill(ADMIN_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(/\/admin/);
+  await expect(page.getByRole("heading", { name: "Platform admin", exact: true })).toBeVisible();
+});

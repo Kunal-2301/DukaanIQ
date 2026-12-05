@@ -110,7 +110,8 @@ not decide which licence you need, and it does not check numbers with the govern
 ## Platform admin
 
 For the DukaanIQ team only (accounts given a platform role with
-`python -m app.platform.cli grant <email> super_admin`, or `support`). Open **Platform admin**. Support staff can read
+`python -m app.platform.cli grant <email> super_admin`, or `support`). Open **Platform admin** (`/admin`); opened
+with a business account, it says which account is signed in and offers **Sign in with another account**. Support staff can read
 everything and answer support requests; changes to businesses, plans, licences, releases and regulatory figures need
 a super admin. Every change is recorded in the audit log.
 

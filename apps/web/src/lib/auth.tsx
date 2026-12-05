@@ -5,11 +5,14 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import Link from "next/link";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { get, post } from "./api";
 import { DEFAULT_TZ } from "./format";
 import { session } from "./session";
 import { Loading, ErrorNote } from "@/components/data";
+import { Button, Panel } from "@/components/ui";
+import { useT } from "./i18n";
 
 export type Membership = {
   org_id: string;
@@ -216,13 +219,7 @@ export function AuthGate({ children, platform }: { children: ReactNode; platform
       </div>
     );
   }
-  if (platform) {
-    if (!member.user.platform_role) {
-      router.replace("/");
-      return <FullPageLoading />;
-    }
-    return <>{children}</>;
-  }
+  if (platform) return member.user.platform_role ? <>{children}</> : <NoPlatformAccess email={member.user.email} />;
   if (!member.active_org_id || !sel.ready) return <FullPageLoading />;
   return <>{children}</>;
 }
@@ -232,5 +229,38 @@ export function FullPageLoading() {
     <div className="mx-auto max-w-md p-10">
       <Loading rows={3} />
     </div>
+  );
+}
+
+/** The platform area opened by an account without a platform role: say so and offer the two ways out, instead of
+ *  sending the person somewhere else without a word. */
+function NoPlatformAccess({ email }: { email: string }) {
+  const t = useT();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  return (
+    <main className="mx-auto max-w-lg p-8">
+      <Panel title={t("admin.noAccess.title")}>
+        <p className="text-ink">{t("admin.noAccess.body", { email })}</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            busy={busy}
+            onClick={async () => {
+              setBusy(true);
+              await signOut();
+              qc.clear();
+              router.replace("/login?next=%2Fadmin");
+            }}
+          >
+            {t("admin.noAccess.signInOther")}
+          </Button>
+          <Link href="/" className="inline-flex items-center px-2 text-sm underline underline-offset-2">
+            {t("admin.toBusiness")}
+          </Link>
+        </div>
+      </Panel>
+    </main>
   );
 }
