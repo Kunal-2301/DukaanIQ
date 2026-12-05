@@ -94,6 +94,22 @@ server on the shop's network and the server sends everything to the cloud later.
     suggestion is not taken as proof that it worked: a price change is compared with the two weeks before it, and
     other changes in those weeks are not accounted for.
 
+### Shared expenses with more than one store
+
+An expense left as **whole business** (head-office rent, an accountant's fee) always counts in full in the business's
+totals. For one store's profit, **Settings > Calendar and budgets > Shared expenses** decides what that store is charged:
+
+| Choice | Each store is charged |
+|---|---|
+| **An equal share** (the default) | The expense divided by the number of active outlets; a warehouse takes none |
+| **A share by its sales** | In proportion to net sales in the period you are looking at; equally when nothing was sold |
+| **Nothing** | Only the store's own expenses |
+| **The whole amount** | All of it, so the stores together show more cost than the business has |
+
+The profit and loss of a store says how much shared expense there was and how much was charged. Equal and sales shares
+can differ from the total by a few paise through rounding. With a local shop server, which holds only its own store's
+sales, use equal shares on that server.
+
 ## Compliance
 
 **Compliance** lists the licences and registrations that may apply to your kind of business and state (FSSAI,
@@ -110,7 +126,7 @@ not decide which licence you need, and it does not check numbers with the govern
 | **Branches** | Stores and warehouses, bill number prefixes |
 | **Team and roles** | Add a person with a temporary password (shown once: they change it under **Your account**), their role and stores; make your own roles with exactly the permissions and limits you want |
 | **GST and tax** | Registration, GSTIN, composition, and the rates in use with their source and the date they were checked |
-| **Calendar and budgets** | Festivals and local events (forecasts use them), purchasing budgets, loyalty points |
+| **Calendar and budgets** | Festivals and local events (forecasts use them), purchasing budgets, loyalty points, **Shared expenses** |
 | **Plan and usage** | What your plan allows and what you use. Billing, stock, returns and exports are never blocked by a plan |
 | **Shop servers** | Register a local server for a store; changes that need a decision after syncing |
 | **Help and support** | Write to the DukaanIQ team and follow the conversation |

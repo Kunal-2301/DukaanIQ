@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BarsChart, ChartFrame, Delta, SERIES, TrendChart } from "@/components/charts";
@@ -32,6 +33,7 @@ type Pnl = {
   avg_bill_value: string;
   expenses_by_category: { code: string; category: string; cost_behaviour: string; amount: string }[];
   disclosures: string[];
+  shared_expenses: { total: string; charged: string };
   is_estimate: boolean;
   previous_period?: { period: { start: string; end: string }; net_sales: string; gross_profit: string; contribution_margin: string; net_operating_profit: string; bills: number };
   change_pct?: Record<string, string | null>;
@@ -161,6 +163,7 @@ function useScoped<T>(key: string, path: string, range: Range, extra: Record<str
 function PnlTab({ range }: { range: Range }) {
   const t = useT();
   const q = useScoped<Pnl>("pnl", "/analytics/pnl", range);
+  const store = useAnalyticsStore(); // set only when there are several stores
   const p = q.data;
   const ch = p?.change_pct ?? {};
   const prev = p?.previous_period;
@@ -244,6 +247,14 @@ function PnlTab({ range }: { range: Range }) {
                 />
               </div>
             </div>
+            {store && Number(p.shared_expenses.total) > 0 ? (
+              <p className="text-sm">
+                {t("analytics.sharedNote", { total: money(p.shared_expenses.total, true), charged: money(p.shared_expenses.charged, true) })}{" "}
+                <Link href="/settings#planning" className="underline underline-offset-2">
+                  {t("analytics.sharedChange")}
+                </Link>
+              </p>
+            ) : null}
             {prev ? <p className="text-sm text-muted">{t("analytics.comparedWith", { start: date(prev.period.start), end: date(prev.period.end) })}</p> : null}
             <details className="text-sm text-muted">
               <summary className="cursor-pointer text-ink">{t("analytics.howCalculated")}</summary>

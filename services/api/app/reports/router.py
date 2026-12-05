@@ -168,7 +168,10 @@ def build(kind: str, ctx: AuthContext, db, w: an.Window, ids: list[uuid.UUID] | 
             for e in p["expenses_by_category"]
         ]
         return Report(
-            "Profitability statement", [C("metric", "Metric"), C("value", "Amount (INR)", True)], rows, notes=an.DISCLOSURES
+            "Profitability statement",
+            [C("metric", "Metric"), C("value", "Amount (INR)", True)],
+            rows,
+            notes=p["disclosures"],
         )
     if kind == "inventory":
         rows = []

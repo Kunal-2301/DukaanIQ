@@ -331,6 +331,13 @@ Legend: ✅ implemented + tested · 🟡 partial (see notes) · ⬜ not started.
   comes through the same proxy, so the login rate limit is shared by the shop
 ## Known limitations / decisions
 - Stock is per store (no bin/location table). COGS uses moving WAC even for batch-tracked items.
+- Expenses not assigned to a store: business totals include them in full; a store's profit takes the business's chosen
+  share (`PUT /analytics/settings`: `equal` default, `by_sales`, `none`, `full`; tested by hand in
+  `test_shared_expenses.py`). It is one setting for all periods, so changing it also changes past store figures.
+  Shares use today's list of active outlets. `by_sales` on a local server sees only that server's sales. The web has no
+  all-stores view when there are several stores; the store's profit and loss states the shared total.
+- Purchase cost is the unit price typed on the goods receipt; GST is not added even for businesses that cannot claim
+  it (unregistered, composition), so they must enter prices including GST.
 - A product without a given SKU gets the first 8 letters of its name, numbered (`AASHIRVA`, `AASHIRVA-1`, ...). Two
   people adding similarly named products at the same instant can get "conflicts with existing data"; trying again
   works.

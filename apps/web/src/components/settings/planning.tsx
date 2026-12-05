@@ -24,10 +24,12 @@ type Event = {
   expected_impact_note: string | null;
 };
 type Budget = { id: string; kind: string; amount: string; store_id: string | null; notes: string | null; updated_at: string };
+type SharedMethod = "equal" | "by_sales" | "none" | "full";
 type Loyalty = { enabled: boolean; points_per_100: number; rupee_value_per_point: string };
 
 const EVENT_TYPES = ["festival", "public_holiday", "school_holiday", "wedding_season", "local_event", "business", "salary_period", "promotion"];
 const BUDGET_KINDS = ["purchasing_weekly", "purchasing_monthly", "investment"];
+const SHARED_METHODS: SharedMethod[] = ["equal", "by_sales", "none", "full"];
 
 export function PlanningSection() {
   const { can } = useCan();
@@ -36,6 +38,7 @@ export function PlanningSection() {
       <Events />
       <Budgets />
       {can("customers.view") ? <LoyaltySettings /> : null}
+      {can("reports.financial") ? <SharedExpenseSettings /> : null}
     </>
   );
 }
@@ -373,6 +376,53 @@ function LoyaltyForm({ data }: { data: Loyalty }) {
             {t("common.save")}
           </Button>
           {save.isSuccess && !dirty ? <span className="text-sm text-leaf">{t("common.saved")}</span> : null}
+        </div>
+      ) : null}
+    </Panel>
+  );
+}
+
+function SharedExpenseSettings() {
+  const q = useQuery({ queryKey: ["analytics-settings"], queryFn: () => get<{ shared_expenses: SharedMethod }>("/analytics/settings") });
+  return <QueryState q={q}>{q.data ? <SharedExpenseForm saved={q.data.shared_expenses} /> : null}</QueryState>;
+}
+
+function SharedExpenseForm({ saved }: { saved: SharedMethod }) {
+  const t = useT();
+  const { can } = useCan();
+  const edit = can("org.manage");
+  const [method, setMethod] = useState<SharedMethod>(saved);
+  const save = useSave(
+    () => put("/analytics/settings", { shared_expenses: method }),
+    [["analytics-settings"], ["overview"], ["analytics"], ["series"]],
+  );
+  return (
+    <Panel title={t("settings.sharedExpenses.title")}>
+      <p className="mb-3 text-muted">{t("settings.sharedExpenses.sub")}</p>
+      <fieldset disabled={!edit}>
+        <Field label={t("settings.sharedExpenses.method")} hint={t(`settings.sharedExpenses.hint.${method}`)}>
+          {(id) => (
+            <Select id={id} value={method} onChange={(e) => setMethod(e.target.value as SharedMethod)}>
+              {SHARED_METHODS.map((m) => (
+                <option key={m} value={m}>
+                  {t(`settings.sharedExpenses.option.${m}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </fieldset>
+      {save.isError ? (
+        <div className="mt-4">
+          <ErrorNote error={save.error} />
+        </div>
+      ) : null}
+      {edit ? (
+        <div className="mt-4 flex items-center gap-3">
+          <Button variant="primary" busy={save.isPending} disabled={method === saved} onClick={() => save.mutate(undefined)}>
+            {t("common.save")}
+          </Button>
+          {save.isSuccess && method === saved ? <span className="text-sm text-leaf">{t("common.saved")}</span> : null}
         </div>
       ) : null}
     </Panel>

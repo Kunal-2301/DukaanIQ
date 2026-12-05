@@ -9,6 +9,8 @@ Definitions (shown to users as disclosures):
   Net operating profit = contribution margin - fixed operating expenses (rent, salaries, utilities...)
 Expenses with a period (e.g. monthly rent) are spread evenly over the days of that period. For GST-registered
 businesses, the GST part of expenses is excluded (assumed claimable as input tax credit).
+Shared expenses (not assigned to a store) count in full for the whole business. What a single store (or a subset of
+stores) is charged is the business's choice (`SHARED_EXPENSE_METHODS`).
 """
 
 from __future__ import annotations
@@ -26,7 +28,8 @@ from app.core.money import ZERO, pct, q2
 from app.customers.models import Customer
 from app.expenses.models import Expense, ExpenseCategory
 from app.inventory.models import InventoryBatch, StockCount, StockLevel, WastageRecord
-from app.products.models import Category, Product
+from app.organisations.models import Store
+from app.products.models import Category, OrgSetting, Product
 from app.sales.models import Payment, Sale, SaleItem, SaleReturn, SaleReturnItem
 from app.tax.service import get_config
 
@@ -75,10 +78,75 @@ def _local(col, tz: str):
     return func.timezone(tz, col)
 
 
-def expenses_in_window(
+SHARED_EXPENSE_METHODS = ("equal", "by_sales", "none", "full")
+SETTINGS_KEY = "analytics"
+DEFAULT_SETTINGS = {"shared_expenses": "equal"}
+SHARED_EXPENSE_NOTES = {
+    "equal": "split equally between active outlets",
+    "by_sales": "split by each store's net sales in the period (equally when there are no sales)",
+    "none": "not charged to individual stores",
+    "full": "charged in full to every store, so store figures do not add up to the business total",
+}
+
+
+def analytics_settings(db: Session, org_id: uuid.UUID) -> dict:
+    row = db.get(OrgSetting, (org_id, SETTINGS_KEY))
+    return {**DEFAULT_SETTINGS, **(row.value if row else {})}
+
+
+def set_analytics_settings(db: Session, org_id: uuid.UUID, value: dict) -> dict:
+    row = db.get(OrgSetting, (org_id, SETTINGS_KEY))
+    merged = {**analytics_settings(db, org_id), **value}
+    if row:
+        row.value = merged
+    else:
+        db.add(OrgSetting(org_id=org_id, key=SETTINGS_KEY, value=merged))
+    return merged
+
+
+def _net_sales_by_store(db: Session, org_id: uuid.UUID, w: Window) -> dict[uuid.UUID, Decimal]:
+    out: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
+    sales = select(Sale.store_id, func.sum(Sale.taxable_value)).where(_sale_filter(org_id, None, w))
+    for sid, v in db.execute(sales.group_by(Sale.store_id)).tuples():
+        out[sid] += Decimal(v or 0)
+    returns = select(SaleReturn.store_id, func.sum(SaleReturn.taxable_value)).where(
+        SaleReturn.org_id == org_id, SaleReturn.returned_at >= w.start_ts, SaleReturn.returned_at < w.end_ts
+    )
+    for sid, v in db.execute(returns.group_by(SaleReturn.store_id)).tuples():
+        out[sid] -= Decimal(v or 0)
+    return out
+
+
+def _shared_fraction(
+    db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, w: Window, method: str
+) -> tuple[Decimal, Decimal]:
+    """The part of every shared expense charged to `store_ids`, as (numerator, denominator)."""
+    one, nothing = (Decimal(1), Decimal(1)), (ZERO, Decimal(1))
+    if not store_ids:
+        return one
+    stores = db.execute(select(Store.id, Store.kind, Store.is_active).where(Store.org_id == org_id)).all()
+    chosen = set(store_ids)
+    if all(s.id in chosen for s in stores):
+        return one
+    if method == "full":
+        return one
+    if method == "none":
+        return nothing
+    if method == "by_sales":
+        # a store whose returns exceed its sales in the period takes no share (never a negative one)
+        net = {k: max(v, ZERO) for k, v in _net_sales_by_store(db, org_id, w).items()}
+        total = sum(net.values(), ZERO)
+        if total > 0:
+            return sum((v for k, v in net.items() if k in chosen), ZERO), total
+    pool = [s.id for s in stores if s.is_active and s.kind == "outlet"] or [s.id for s in stores]
+    return Decimal(sum(1 for i in pool if i in chosen)), Decimal(len(pool))
+
+
+def allocate_expenses(
     db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, w: Window, exclude_input_tax: bool
-) -> dict[str, dict]:
-    """Expense allocation by category with even spreading over each expense's period."""
+) -> tuple[dict[str, dict], dict]:
+    """Expense allocation by category with even spreading over each expense's period, plus how the shared expenses
+    (those not assigned to a store) were treated."""
     q = (
         select(Expense, ExpenseCategory)
         .join(ExpenseCategory, ExpenseCategory.id == Expense.category_id)
@@ -91,7 +159,10 @@ def expenses_in_window(
     )
     if store_ids:
         q = q.where((Expense.store_id.in_(store_ids)) | (Expense.store_id.is_(None)))
-    out: dict[str, dict] = {}
+    method = analytics_settings(db, org_id)["shared_expenses"]
+    num, den = _shared_fraction(db, org_id, store_ids, w, method)
+    cats: dict[str, dict] = {}
+    shared_total = shared_charged = ZERO
     for e, c in db.execute(q).tuples():
         amount = Decimal(e.amount) - (Decimal(e.tax_amount) if exclude_input_tax else ZERO)
         ps, pe = e.period_start or e.expense_date, e.period_end or e.expense_date
@@ -100,11 +171,47 @@ def expenses_in_window(
         if overlap <= 0:
             continue
         alloc = amount * overlap / total_days
-        row = out.setdefault(c.code, {"category": c.name, "cost_behaviour": c.cost_behaviour, "amount": ZERO})
+        if e.store_id is None:
+            shared_total += alloc
+            alloc = alloc * num / den
+            shared_charged += alloc
+            if not alloc:
+                continue
+        row = cats.setdefault(c.code, {"category": c.name, "cost_behaviour": c.cost_behaviour, "amount": ZERO})
         row["amount"] += alloc
-    for r in out.values():
+    for r in cats.values():
         r["amount"] = q2(r["amount"])
-    return out
+    shared = {
+        "method": method,
+        "applies": bool(store_ids) and num != den,
+        "total": str(q2(shared_total)),
+        "charged": str(q2(shared_charged)),
+    }
+    return cats, shared
+
+
+def expenses_in_window(
+    db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, w: Window, exclude_input_tax: bool
+) -> dict[str, dict]:
+    return allocate_expenses(db, org_id, store_ids, w, exclude_input_tax)[0]
+
+
+def _shared_note(shared: dict, method_changes_figures: bool) -> list[str]:
+    if not method_changes_figures:
+        return []
+    return [
+        f"Shared expenses (not assigned to a store) in this period: ₹{shared['total']}. Charged here: "
+        f"₹{shared['charged']} ({SHARED_EXPENSE_NOTES[shared['method']]}). Change this under Settings > Calendar and "
+        "budgets."
+    ]
+
+
+def _viewing_part(db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, shared: dict) -> bool:
+    """Worth a note: there are shared expenses and the view covers only some of the business's stores."""
+    if not store_ids or not Decimal(shared["total"]):
+        return False
+    others = select(func.count()).select_from(Store).where(Store.org_id == org_id, Store.id.not_in(store_ids))
+    return bool(db.scalar(others))
 
 
 def pnl(db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, w: Window) -> dict:
@@ -138,7 +245,7 @@ def pnl(db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, w: Wi
         wq = wq.where(WastageRecord.store_id.in_(store_ids))
     wastage = Decimal(db.scalar(wq) or 0)
     cfg = get_config(db, org_id)
-    exp = expenses_in_window(db, org_id, store_ids, w, exclude_input_tax=cfg.gst_status == "regular")
+    exp, shared = allocate_expenses(db, org_id, store_ids, w, exclude_input_tax=cfg.gst_status == "regular")
     variable = sum((e["amount"] for e in exp.values() if e["cost_behaviour"] == "variable"), ZERO)
     fixed = sum((e["amount"] for e in exp.values() if e["cost_behaviour"] != "variable"), ZERO)
     net_sales = taxable - r_taxable
@@ -171,7 +278,8 @@ def pnl(db: Session, org_id: uuid.UUID, store_ids: list[uuid.UUID] | None, w: Wi
         "expenses_by_category": [
             {"code": k, **v, "amount": str(v["amount"])} for k, v in sorted(exp.items(), key=lambda kv: -kv[1]["amount"])
         ],
-        "disclosures": DISCLOSURES,
+        "shared_expenses": shared,
+        "disclosures": DISCLOSURES + _shared_note(shared, _viewing_part(db, org_id, store_ids, shared)),
         "is_estimate": False,
     }
 

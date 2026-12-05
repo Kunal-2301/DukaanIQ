@@ -4,9 +4,11 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.analytics import service
+from app.audit import service as audit
 from app.core.deps import DB, AuthContext, require_perm
 from app.core.errors import Forbidden, NotFound, ValidationFailed
 from app.organisations.models import Store
@@ -17,6 +19,7 @@ SalesRep = Annotated[AuthContext, Depends(require_perm("reports.sales"))]
 FinRep = Annotated[AuthContext, Depends(require_perm("reports.financial"))]
 InvView = Annotated[AuthContext, Depends(require_perm("inventory.view"))]
 CustView = Annotated[AuthContext, Depends(require_perm("customers.view"))]
+OrgManage = Annotated[AuthContext, Depends(require_perm("org.manage"))]
 
 MAX_DAYS = 3 * 366
 
@@ -61,6 +64,24 @@ def fy_window(ctx: AuthContext, fy_start_year: int) -> service.Window:
 
 Start = Annotated[dt.date | None, Query()]
 End = Annotated[dt.date | None, Query()]
+
+
+class AnalyticsSettings(BaseModel):
+    shared_expenses: Literal["equal", "by_sales", "none", "full"]
+
+
+@router.get("/settings")
+def get_settings(ctx: FinRep, db: DB) -> dict:
+    return service.analytics_settings(db, ctx.tenant_id)
+
+
+@router.put("/settings")
+def put_settings(data: AnalyticsSettings, ctx: OrgManage, db: DB) -> dict:
+    before = service.analytics_settings(db, ctx.tenant_id)
+    value = service.set_analytics_settings(db, ctx.tenant_id, data.model_dump())
+    audit.record(db, "analytics.settings_updated", ctx=ctx, data={"before": before, "after": value})
+    db.commit()
+    return value
 
 
 @router.get("/overview")

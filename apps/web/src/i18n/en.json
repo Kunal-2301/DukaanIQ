@@ -392,6 +392,8 @@
       "month": "Sales by month",
       "week": "Sales by week"
     },
+    "sharedChange": "Change how they are shared",
+    "sharedNote": "Shared expenses (not assigned to a store): {total}. Charged to this store: {charged}.",
     "sort": {
       "gross_profit": "Most profit",
       "margin_pct": "Highest margin",
@@ -662,7 +664,7 @@
     "periodHint": "For bills that cover a period, like a quarterly electricity bill.",
     "periodStart": "Covers from",
     "showVoided": "Show voided",
-    "storeHint": "Leave as whole business for shared costs.",
+    "storeHint": "Leave as whole business for shared costs. How stores share them is set under Settings > Calendar and budgets.",
     "sub": "Rent, salaries, power and everything else that is not stock. These feed the profit and loss.",
     "title": "Expenses",
     "void": "Void",
@@ -1742,7 +1744,7 @@
       "pointsHint": "Whole points for every full ₹100 on a bill with a customer.",
       "title": "Loyalty points",
       "value": "Value of one point (₹)",
-      "valueHint": "For your own records; nothing uses it yet. Paying with points at the counter is not available yet."
+      "valueHint": "What one point takes off a bill when a customer spends it."
     },
     "modules": {
       "alwaysOn": "Always on",
@@ -1920,6 +1922,23 @@
       "sync": "Shop servers",
       "tax": "GST and tax",
       "team": "Team and roles"
+    },
+    "sharedExpenses": {
+      "hint": {
+        "by_sales": "Split by each store's net sales in the period being viewed; equally when nothing was sold.",
+        "equal": "Split equally between active outlets.",
+        "full": "Every store carries the full amount, so store figures do not add up to the business total.",
+        "none": "Store profit covers only that store's own expenses."
+      },
+      "method": "Each store is charged",
+      "option": {
+        "by_sales": "A share by its sales",
+        "equal": "An equal share",
+        "full": "The whole amount",
+        "none": "Nothing"
+      },
+      "sub": "How expenses not assigned to a store (such as head-office rent) count when you look at one store. Business totals always include them in full.",
+      "title": "Shared expenses"
     },
     "stores": {
       "activeHint": "A closed branch stays in reports but cannot bill.",
